@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.FlightyLite" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg_deep_slate</item>
+        <item name="android:statusBarColor">@color/bg_deep_slate</item>
+        <item name="android:navigationBarColor">@color/bg_deep_slate</item>
+    </style>
+</resources>

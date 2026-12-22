@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Flighty-Lite</string>
+    <string name="notification_channel_name">Flight Alerts</string>
+    <string name="notification_channel_description">High-priority alerts for gate changes, delays, and boarding updates.</string>
+    <string name="airlabs_api_key_title">AirLabs API Key (Optional)</string>
+    <string name="airlabs_api_key_description">Stored only on this device for manual refresh on the Home screen. adsb.lol live telemetry works automatically with no key.</string>
+    <string name="airlabs_api_key_label">AirLabs API Key</string>
+</resources>
