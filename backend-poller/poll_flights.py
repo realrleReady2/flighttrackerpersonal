@@ -270,6 +270,8 @@ AIRLABS_FIELD_MAP = (
     ("status", ("status",), False),
     ("gate_origin", ("dep_gate",), False),
     ("terminal_origin", ("dep_terminal",), False),
+    ("gate_destination", ("arr_gate",), False),
+    ("terminal_destination", ("arr_terminal",), False),
     ("scheduled_out", ("dep_time_utc", "dep_time"), True),
     ("scheduled_in", ("arr_time_utc", "arr_time"), True),
     (
@@ -285,6 +287,8 @@ AIRLABS_FIELD_MAP = (
     ("actual_out", ("dep_actual_utc", "dep_actual"), True),
     ("actual_in", ("arr_actual_utc", "arr_actual"), True),
     ("registration", ("reg_number",), False),
+    ("aircraft_icao", ("aircraft_icao",), False),
+    ("delayed", ("delayed",), False),
     ("origin", ("dep_iata",), False),
     ("destination", ("arr_iata",), False),
 )
@@ -305,31 +309,10 @@ def normalize_airlabs_flight(raw: Any) -> Optional[Dict[str, Any]]:
     return normalized or None
 
 
-def fetch_flights(
-    ident: str,
-    api_key: str,
-    *,
-    session: Any = None,
-    timeout: int = AIRLABS_TIMEOUT_SECONDS,
-) -> List[Dict[str, Any]]:
-    """GET /flight?flight_iata={ident} from AirLabs and normalize the response."""
-    http = session or requests
-    url = (
-        f"{AIRLABS_BASE_URL}/flight?flight_iata={quote(ident, safe='')}"
-        f"&api_key={quote(api_key, safe='')}"
-    )
-    response = http.get(
-        url,
-        headers={"Accept": "application/json"},
-        timeout=timeout,
-    )
-    response.raise_for_status()
-    payload = response.json()
-
-    raw_flights: List[Any] = []
+def _parse_airlabs_payload(payload: Any) -> List[Any]:
     if isinstance(payload, list):
-        raw_flights = payload
-    elif isinstance(payload, dict):
+        return payload
+    if isinstance(payload, dict):
         error = payload.get("error")
         if error:
             if isinstance(error, dict):
@@ -339,17 +322,81 @@ def fetch_flights(
             raise RuntimeError(f"AirLabs API error: {message}")
         data = payload.get("response")
         if isinstance(data, list):
-            raw_flights = data
-        elif isinstance(data, dict):
-            raw_flights = [data]
-        elif any(key in payload for key in ("flight_iata", "dep_iata", "reg_number")):
-            raw_flights = [payload]
+            return data
+        if isinstance(data, dict):
+            return [data]
+        if any(key in payload for key in ("flight_iata", "dep_iata", "reg_number")):
+            return [payload]
+    return []
+
+
+def _airlabs_get(
+    http: Any, url: str, timeout: int, *, allow_not_found: bool = False
+) -> Any:
+    response = http.get(
+        url,
+        headers={"Accept": "application/json"},
+        timeout=timeout,
+    )
+    if allow_not_found and getattr(response, "status_code", 200) == 404:
+        return None
+    response.raise_for_status()
+    return response.json()
+
+
+def _select_schedule_entry(entries: Iterable[Any], date: Any = None) -> Optional[Dict[str, Any]]:
+    valid = [entry for entry in entries if isinstance(entry, dict)]
+    if not valid:
+        return None
+    date_text = normalize_text(date)
+    if not date_text:
+        return valid[0]
+    for entry in valid:
+        dep_raw = _first_value(entry, ("dep_time_utc", "dep_time"))
+        dep_dt = parse_iso_utc(normalize_timestamp(dep_raw))
+        if dep_dt is not None and dep_dt.date().isoformat() == date_text:
+            return entry
+    return valid[0]
+
+
+def fetch_flights(
+    ident: str,
+    api_key: str,
+    *,
+    session: Any = None,
+    timeout: int = AIRLABS_TIMEOUT_SECONDS,
+    date: Any = None,
+) -> List[Dict[str, Any]]:
+    """GET /flight (or fall back to /schedules) from AirLabs and normalize."""
+    http = session or requests
+    query = (
+        f"flight_iata={quote(ident, safe='')}"
+        f"&api_key={quote(api_key, safe='')}"
+    )
+    flight_url = f"{AIRLABS_BASE_URL}/flight?{query}"
+    payload = _airlabs_get(http, flight_url, timeout, allow_not_found=True)
+    raw_flights = _parse_airlabs_payload(payload) if payload is not None else []
 
     flights: List[Dict[str, Any]] = []
     for item in raw_flights:
         normalized = normalize_airlabs_flight(item)
         if normalized:
             flights.append(normalized)
+
+    if not flights:
+        schedules_url = f"{AIRLABS_BASE_URL}/schedules?{query}"
+        schedule_payload = _airlabs_get(http, schedules_url, timeout)
+        schedule_entry = _select_schedule_entry(
+            _parse_airlabs_payload(schedule_payload), date
+        )
+        if schedule_entry is None:
+            return []
+        normalized = normalize_airlabs_flight(schedule_entry)
+        return [normalized] if normalized else []
+
+    if normalize_text(date):
+        selected = select_flight(flights, date)
+        return [selected] if selected else []
     return flights
 
 
@@ -971,6 +1018,26 @@ def process_flight(
             normalize_text(flight.get("scheduled_out"))
             or normalize_text(previous.get("scheduled_out"))
         ),
+        "scheduled_in": (
+            normalize_text(flight.get("scheduled_in"))
+            or normalize_text(previous.get("scheduled_in"))
+        ),
+        "gate_destination": (
+            normalize_text(flight.get("gate_destination"))
+            or normalize_text(previous.get("gate_destination"))
+        ),
+        "terminal_destination": (
+            normalize_text(flight.get("terminal_destination"))
+            or normalize_text(previous.get("terminal_destination"))
+        ),
+        "aircraft_icao": (
+            normalize_text(flight.get("aircraft_icao"))
+            or normalize_text(previous.get("aircraft_icao"))
+        ),
+        "delayed": (
+            normalize_text(flight.get("delayed"))
+            or normalize_text(previous.get("delayed"))
+        ),
         "actual_out": normalize_text(flight.get("actual_out")),
         "actual_in": normalize_text(flight.get("actual_in")),
         "inbound": inbound,
@@ -1137,13 +1204,15 @@ def run_poll(
             continue
 
         try:
-            api_flights = fetch_flights(ident, api_key, session=http)
+            api_flights = fetch_flights(
+                ident, api_key, session=http, date=config.get("date")
+            )
         except Exception as exc:  # noqa: BLE001 - one bad flight must not stop the run
             summary["errors"].append(f"{ident}: fetch failed: {exc}")
             LOGGER.error("Failed to fetch %s: %s", ident, exc)
             continue
 
-        flight = select_flight(api_flights, config.get("date"))
+        flight = api_flights[0] if api_flights else None
         if flight is None:
             summary["skipped"].append(ident)
             LOGGER.warning(

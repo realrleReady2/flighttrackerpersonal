@@ -826,15 +826,157 @@ def test_fetch_flights_raises_on_airlabs_error_object():
         pf.fetch_flights("AI101", "bad-key", session=session)
 
 
+def make_airlabs_schedule(**overrides):
+    raw = {
+        "flight_iata": "6E656",
+        "status": "scheduled",
+        "dep_iata": "DEL",
+        "arr_iata": "BOM",
+        "dep_terminal": "1",
+        "dep_gate": "A1",
+        "arr_terminal": "2",
+        "arr_gate": "B2",
+        "dep_time_utc": "2026-12-23 10:00",
+        "dep_estimated_utc": "2026-12-23 10:20",
+        "arr_time_utc": "2026-12-23 12:15",
+        "arr_estimated_utc": "2026-12-23 12:35",
+        "reg_number": "VT-IND",
+        "aircraft_icao": "A20N",
+        "delayed": 20,
+    }
+    raw.update(overrides)
+    return raw
+
+
 def test_fetch_flights_handles_empty_or_null_response():
     session = FakeSession(
         get_responses=[
             FakeResponse({"response": None}),
             FakeResponse({"response": []}),
+            FakeResponse({"response": []}),
+            FakeResponse({"response": []}),
         ]
     )
     assert pf.fetch_flights("AI101", "key", session=session) == []
     assert pf.fetch_flights("AI101", "key", session=session) == []
+    assert [url.split("?")[0] for url, _ in session.get_calls] == [
+        "https://airlabs.co/api/v9/flight",
+        "https://airlabs.co/api/v9/schedules",
+        "https://airlabs.co/api/v9/flight",
+        "https://airlabs.co/api/v9/schedules",
+    ]
+
+
+def test_fetch_flights_falls_back_to_schedules_and_maps_fields():
+    session = FakeSession(
+        get_responses=[
+            FakeResponse({"response": None}),
+            FakeResponse({"response": [make_airlabs_schedule()]}),
+        ]
+    )
+    flights = pf.fetch_flights(
+        "6E656", "secret-key", session=session, date="2026-12-23"
+    )
+    assert len(flights) == 1
+    flight = flights[0]
+    assert flight["ident"] == "6E656"
+    assert flight["status"] == "scheduled"
+    assert flight["origin"] == "DEL"
+    assert flight["destination"] == "BOM"
+    assert flight["terminal_origin"] == "1"
+    assert flight["gate_origin"] == "A1"
+    assert flight["terminal_destination"] == "2"
+    assert flight["gate_destination"] == "B2"
+    assert flight["scheduled_out"] == "2026-12-23T10:00:00Z"
+    assert flight["estimated_out"] == "2026-12-23T10:20:00Z"
+    assert flight["scheduled_in"] == "2026-12-23T12:15:00Z"
+    assert flight["estimated_in"] == "2026-12-23T12:35:00Z"
+    assert flight["registration"] == "VT-IND"
+    assert flight["aircraft_icao"] == "A20N"
+    assert flight["delayed"] == "20"
+
+    assert [url for url, _ in session.get_calls] == [
+        "https://airlabs.co/api/v9/flight?flight_iata=6E656&api_key=secret-key",
+        "https://airlabs.co/api/v9/schedules?flight_iata=6E656&api_key=secret-key",
+    ]
+
+
+def test_fetch_flights_falls_back_to_schedules_on_404():
+    session = FakeSession(
+        get_responses=[
+            FakeResponse({}, status_code=404),
+            FakeResponse({"response": [make_airlabs_schedule()]}),
+        ]
+    )
+    flights = pf.fetch_flights("6E656", "key", session=session)
+    assert len(flights) == 1
+    assert flights[0]["origin"] == "DEL"
+    assert session.get_calls[1][0].startswith(
+        "https://airlabs.co/api/v9/schedules?"
+    )
+
+
+def test_fetch_flights_schedules_prefers_matching_date_else_first():
+    other_day = make_airlabs_schedule(
+        dep_time_utc="2026-12-22 10:00",
+        arr_time_utc="2026-12-22 12:15",
+    )
+    target_day = make_airlabs_schedule()
+    session = FakeSession(
+        get_responses=[
+            FakeResponse({"response": None}),
+            FakeResponse({"response": [other_day, target_day]}),
+        ]
+    )
+    flights = pf.fetch_flights(
+        "6E656", "key", session=session, date="2026-12-23"
+    )
+    assert flights[0]["scheduled_out"] == "2026-12-23T10:00:00Z"
+
+    session2 = FakeSession(
+        get_responses=[
+            FakeResponse({"response": None}),
+            FakeResponse({"response": [other_day, target_day]}),
+        ]
+    )
+    flights2 = pf.fetch_flights(
+        "6E656", "key", session=session2, date="2026-12-25"
+    )
+    assert flights2[0]["scheduled_out"] == "2026-12-22T10:00:00Z"
+
+
+def test_run_poll_schedule_fallback_populates_full_state():
+    session = FakeSession(
+        get_responses=[
+            FakeResponse({"response": None}),
+            FakeResponse({"response": [make_airlabs_schedule()]}),
+            FakeResponse({"ac": []}),
+        ]
+    )
+    state = {}
+    config = {"ident": "6E656", "date": "2026-12-23", "active": True}
+    summary = pf.run_poll(
+        [config], state, now=NOW, api_key="test-key", session=session
+    )
+    assert summary["polled"] == ["6E656"]
+    assert summary["errors"] == []
+    record = state["6E656:2026-12-23"]
+    assert record["origin"] == "DEL"
+    assert record["destination"] == "BOM"
+    assert record["terminal_origin"] == "1"
+    assert record["gate_origin"] == "A1"
+    assert record["terminal_destination"] == "2"
+    assert record["gate_destination"] == "B2"
+    assert record["scheduled_out"] == "2026-12-23T10:00:00Z"
+    assert record["scheduled_in"] == "2026-12-23T12:15:00Z"
+    assert record["estimated_out"] == "2026-12-23T10:20:00Z"
+    assert record["estimated_in"] == "2026-12-23T12:35:00Z"
+    assert record["registration"] == "VT-IND"
+    assert record["aircraft_icao"] == "A20N"
+    assert record["delayed"] == "20"
+    assert session.get_calls[1][0] == (
+        "https://airlabs.co/api/v9/schedules?flight_iata=6E656&api_key=test-key"
+    )
 
 
 def test_select_flight_matches_date_and_returns_none_when_missing():
