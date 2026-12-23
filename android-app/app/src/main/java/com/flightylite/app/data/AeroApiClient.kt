@@ -391,6 +391,26 @@ class AeroApiClient {
     private fun formatAirLabsTime(raw: String?): String {
         if (raw.isNullOrBlank()) return "--:--"
         val trimmed = raw.trim()
+        // If timestamp is UTC (ends with Z), convert to device local timezone (e.g., IST)
+        if (trimmed.endsWith("Z", ignoreCase = true)) {
+            val utcPatterns = listOf("yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm'Z'")
+            for (pattern in utcPatterns) {
+                try {
+                    val parser = java.text.SimpleDateFormat(pattern, Locale.US).apply {
+                        timeZone = java.util.TimeZone.getTimeZone("UTC")
+                    }
+                    val date = parser.parse(trimmed)
+                    if (date != null) {
+                        val formatter = java.text.SimpleDateFormat("HH:mm", Locale.US).apply {
+                            timeZone = java.util.TimeZone.getDefault()
+                        }
+                        return formatter.format(date)
+                    }
+                } catch (_: Exception) {
+                    // try next pattern
+                }
+            }
+        }
         val sepIndex = trimmed.indexOfFirst { it == 'T' || it == ' ' }
         return if (sepIndex >= 0 && trimmed.length >= sepIndex + 6) {
             trimmed.substring(sepIndex + 1, sepIndex + 6)
