@@ -16,7 +16,7 @@
     "inbound": null,
     "inbound_airborne": false,
     "initialized": true,
-    "last_polled_at": "2026-12-23T07:42:44Z",
+    "last_polled_at": "2026-12-23T22:45:03Z",
     "origin": "IXC",
     "registration": null,
     "scheduled_in": "2026-12-28 19:20",
@@ -27,7 +27,7 @@
     "status": "scheduled",
     "terminal_destination": "1",
     "terminal_origin": null,
-    "updated_at": "2026-12-23T07:42:44Z"
+    "updated_at": "2026-12-23T22:45:03Z"
   },
   "6E656:2026-12-24": {
     "actual_in": null,
@@ -46,17 +46,17 @@
     "inbound": null,
     "inbound_airborne": false,
     "initialized": true,
-    "last_polled_at": "2026-12-23T17:51:07Z",
+    "last_polled_at": "2026-12-23T22:45:03Z",
     "origin": "BOM",
     "registration": null,
-    "scheduled_in": "2026-12-24 07:10",
-    "scheduled_out": "2026-12-24 05:00",
+    "scheduled_in": "2026-12-24T01:40:00Z",
+    "scheduled_out": "2026-12-23T23:30:00Z",
     "sources": [
       "airlabs"
     ],
     "status": "scheduled",
     "terminal_destination": "1",
     "terminal_origin": "2",
-    "updated_at": "2026-12-23T17:51:07Z"
+    "updated_at": "2026-12-23T22:45:03Z"
   }
 }
