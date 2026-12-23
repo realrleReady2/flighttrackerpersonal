@@ -38,18 +38,24 @@ class AeroApiClient {
             val date = entry.optString("date").trim()
             val entryStatusRaw = entry.optString("status")
 
-            // Match state by ident, or ident_date
-            val stateItem = stateObj.optJSONObject(ident)
+            // Match state by ident:date (backend-poller format), ident_date, or ident
+            val stateItem = (if (date.isNotBlank()) stateObj.optJSONObject("$ident:$date") else null)
                 ?: (if (date.isNotBlank()) stateObj.optJSONObject("${ident}_$date") else null)
+                ?: stateObj.optJSONObject(ident)
                 ?: stateObj.optJSONObject(ident.lowercase(Locale.US))
 
-            val originCode = stateItem?.optString("origin")?.ifBlank { null }
-                ?: stateItem?.optString("dep_iata")?.ifBlank { null }
-                ?: entry.optString("origin").ifBlank { null }
+            fun JSONObject?.cleanStr(key: String): String? {
+                if (this == null || !has(key) || isNull(key)) return null
+                return optString(key, "").trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+            }
+
+            val originCode = stateItem.cleanStr("origin")
+                ?: stateItem.cleanStr("dep_iata")
+                ?: entry.cleanStr("origin")
                 ?: "---"
-            val destCode = stateItem?.optString("destination")?.ifBlank { null }
-                ?: stateItem?.optString("arr_iata")?.ifBlank { null }
-                ?: entry.optString("destination").ifBlank { null }
+            val destCode = stateItem.cleanStr("destination")
+                ?: stateItem.cleanStr("arr_iata")
+                ?: entry.cleanStr("destination")
                 ?: "---"
 
             val normalizedOrigin = originCode.trim().uppercase(Locale.US)
@@ -57,18 +63,18 @@ class AeroApiClient {
             val originInfo = AirportDirectory.lookup(normalizedOrigin)
             val destInfo = AirportDirectory.lookup(normalizedDest)
 
-            val originCityRaw = stateItem?.optString("dep_city")?.ifBlank { null }
-                ?: entry.optString("dep_city").ifBlank { null }
-            val destCityRaw = stateItem?.optString("arr_city")?.ifBlank { null }
-                ?: entry.optString("arr_city").ifBlank { null }
+            val originCityRaw = stateItem.cleanStr("dep_city")
+                ?: entry.cleanStr("dep_city")
+            val destCityRaw = stateItem.cleanStr("arr_city")
+                ?: entry.cleanStr("arr_city")
 
-            val airline = stateItem?.optString("airline_name")?.ifBlank { null }
-                ?: stateItem?.optString("airline")?.ifBlank { null }
-                ?: entry.optString("airline_name").ifBlank { null }
-                ?: entry.optString("airline").ifBlank { null }
+            val airline = stateItem.cleanStr("airline_name")
+                ?: stateItem.cleanStr("airline")
+                ?: entry.cleanStr("airline_name")
+                ?: entry.cleanStr("airline")
                 ?: inferAirlineFromIdent(ident)
 
-            val rawStatus = stateItem?.optString("status")?.ifBlank { null }
+            val rawStatus = stateItem.cleanStr("status")
                 ?: entryStatusRaw.ifBlank { null }
             val status = if (rawStatus.isNullOrBlank()) {
                 FlightStatus.SCHEDULED
@@ -77,38 +83,38 @@ class AeroApiClient {
             }
 
             val scheduledOut = formatTimeShort(
-                stateItem?.optString("scheduled_out")?.ifBlank { null }
-                    ?: stateItem?.optString("dep_time_utc")?.ifBlank { null }
+                stateItem.cleanStr("scheduled_out")
+                    ?: stateItem.cleanStr("dep_time_utc")
             )
             val estimatedOut = formatTimeShort(
-                stateItem?.optString("estimated_out")?.ifBlank { null }
-                    ?: stateItem?.optString("dep_estimated_utc")?.ifBlank { null }
+                stateItem.cleanStr("estimated_out")
+                    ?: stateItem.cleanStr("dep_estimated_utc")
             ).let { if (it == "--:--") scheduledOut else it }
 
             val scheduledIn = formatTimeShort(
-                stateItem?.optString("scheduled_in")?.ifBlank { null }
-                    ?: stateItem?.optString("arr_time_utc")?.ifBlank { null }
+                stateItem.cleanStr("scheduled_in")
+                    ?: stateItem.cleanStr("arr_time_utc")
             )
             val estimatedIn = formatTimeShort(
-                stateItem?.optString("estimated_in")?.ifBlank { null }
-                    ?: stateItem?.optString("arr_estimated_utc")?.ifBlank { null }
+                stateItem.cleanStr("estimated_in")
+                    ?: stateItem.cleanStr("arr_estimated_utc")
             ).let { if (it == "--:--") scheduledIn else it }
 
-            val gateOrigin = stateItem?.optString("gate_origin")?.ifBlank { null }
-                ?: stateItem?.optString("dep_gate")?.ifBlank { null }
+            val gateOrigin = stateItem.cleanStr("gate_origin")
+                ?: stateItem.cleanStr("dep_gate")
                 ?: "TBD"
-            val terminalOrigin = stateItem?.optString("terminal_origin")?.ifBlank { null }
-                ?: stateItem?.optString("dep_terminal")?.ifBlank { null }
+            val terminalOrigin = stateItem.cleanStr("terminal_origin")
+                ?: stateItem.cleanStr("dep_terminal")
                 ?: "-"
-            val gateDest = stateItem?.optString("gate_destination")?.ifBlank { null }
-                ?: stateItem?.optString("arr_gate")?.ifBlank { null }
+            val gateDest = stateItem.cleanStr("gate_destination")
+                ?: stateItem.cleanStr("arr_gate")
                 ?: "TBD"
-            val terminalDest = stateItem?.optString("terminal_destination")?.ifBlank { null }
-                ?: stateItem?.optString("arr_terminal")?.ifBlank { null }
+            val terminalDest = stateItem.cleanStr("terminal_destination")
+                ?: stateItem.cleanStr("arr_terminal")
                 ?: "-"
 
-            val registration = stateItem?.optString("registration")?.ifBlank { null }
-                ?: stateItem?.optString("reg_number")?.ifBlank { null }
+            val registration = stateItem.cleanStr("registration")
+                ?: stateItem.cleanStr("reg_number")
                 ?: "TBD"
 
             val delayMinutes = stateItem?.let { item ->
