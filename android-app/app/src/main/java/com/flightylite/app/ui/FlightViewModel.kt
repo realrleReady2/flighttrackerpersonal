@@ -296,17 +296,13 @@ class FlightViewModel(application: Application) : AndroidViewModel(application) 
         val alert = FlightAlert(
             id = "test-${System.currentTimeMillis()}",
             ident = targetIdent,
-            alertType = "gate_change",
-            title = "Test Alert: $targetIdent Gate Change",
-            body = "Gate updated to F14 (Terminal 3). Local notification channel verified.",
+            alertType = "test",
+            title = "Test Alert: $targetIdent",
+            body = "Local notification channel & vibration verified (no flight data modified).",
             timestamp = now
         )
         viewModelScope.launch {
-            store.appendAlertAndUpdateFlight(
-                alert = alert,
-                gateOrigin = "F14",
-                terminalOrigin = "3"
-            )
+            store.appendAlertAndUpdateFlight(alert = alert)
             NotificationHelper.showFlightNotification(
                 context = getApplication(),
                 title = alert.title,
