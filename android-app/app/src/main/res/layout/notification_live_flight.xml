@@ -2,11 +2,12 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="#111827"
+    android:background="@android:color/transparent"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:paddingTop="4dp"
+    android:paddingBottom="4dp">
 
-    <!-- Top row: Flight ident + airline on left, status on right -->
+    <!-- Top row: Flight Ident & Status -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -21,7 +22,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="6E 656 · IndiGo"
-            android:textColor="#FFFFFF"
+            android:textAppearance="@style/TextAppearance.Compat.Notification.Title"
             android:textSize="13sp"
             android:textStyle="bold" />
 
@@ -29,83 +30,77 @@
             android:id="@+id/tv_status"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:maxLines="1"
             android:text="On Time"
             android:textColor="#34C759"
             android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Route row: Origin on left, plane in center, destination on right -->
+    <!-- Route row: Origin -> Plane -> Destination -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="6dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <TextView
             android:id="@+id/tv_origin"
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
             android:text="BOM 05:00"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
+            android:textAppearance="@style/TextAppearance.Compat.Notification.Title"
+            android:textSize="17sp"
             android:textStyle="bold" />
 
         <TextView
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="8dp"
+            android:layout_weight="1"
+            android:gravity="center"
             android:text="✈"
             android:textColor="#34C759"
-            android:textSize="16sp" />
+            android:textSize="15sp" />
 
         <TextView
             android:id="@+id/tv_dest"
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:gravity="end"
-            android:maxLines="1"
             android:text="DEL 07:10"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
+            android:textAppearance="@style/TextAppearance.Compat.Notification.Title"
+            android:textSize="17sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Flight progress bar -->
+    <!-- Progress bar -->
     <ProgressBar
         android:id="@+id/progress_flight"
         style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
-        android:layout_height="6dp"
+        android:layout_height="4dp"
         android:layout_marginTop="8dp"
         android:max="100"
-        android:progress="0"
-        android:progressBackgroundTint="#374151"
+        android:progress="25"
+        android:progressBackgroundTint="#40FFFFFF"
         android:progressTint="#34C759" />
 
-    <!-- Bottom amber/gold gate banner -->
+    <!-- Bottom Gate/Terminal rounded pill -->
     <TextView
         android:id="@+id/tv_gate_banner"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:background="#F59E0B"
+        android:background="@drawable/bg_gate_pill"
         android:ellipsize="end"
         android:gravity="center"
         android:maxLines="1"
-        android:paddingHorizontal="10dp"
-        android:paddingVertical="4dp"
+        android:paddingStart="10dp"
+        android:paddingTop="5dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="5dp"
         android:text="Terminal 2 · Gate TBD · 6E656"
         android:textColor="#000000"
-        android:textSize="11sp"
+        android:textSize="12sp"
         android:textStyle="bold" />
 
 </LinearLayout>
