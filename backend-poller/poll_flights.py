@@ -393,14 +393,69 @@ def fetch_flights(
         schedule_entry = _select_schedule_entry(
             _parse_airlabs_payload(schedule_payload), date
         )
-        if schedule_entry is None:
-            return []
-        normalized = normalize_airlabs_flight(schedule_entry)
-        return [normalized] if normalized else []
+        if schedule_entry is not None:
+            normalized = normalize_airlabs_flight(schedule_entry)
+            if normalized:
+                return [normalized]
+        # Fall back to /routes for future flights (>48h out)
+        routes_url = f"{AIRLABS_BASE_URL}/routes?{query}"
+        route_payload = _airlabs_get(http, routes_url, timeout, allow_not_found=True)
+        route_entries = _parse_airlabs_payload(route_payload) if route_payload is not None else []
+        if route_entries:
+            r = route_entries[0]
+            date_prefix = normalize_text(date) or ""
+            dep_t = normalize_text(r.get("dep_time")) or normalize_text(r.get("dep_time_utc"))
+            arr_t = normalize_text(r.get("arr_time")) or normalize_text(r.get("arr_time_utc"))
+            sched_out = f"{date_prefix} {dep_t}" if (date_prefix and dep_t) else dep_t
+            sched_in = f"{date_prefix} {arr_t}" if (date_prefix and arr_t) else arr_t
+            dep_terms = r.get("dep_terminals")
+            arr_terms = r.get("arr_terminals")
+            return [{
+                "ident": normalize_text(r.get("flight_iata")) or ident,
+                "status": "scheduled",
+                "origin": normalize_text(r.get("dep_iata")),
+                "destination": normalize_text(r.get("arr_iata")),
+                "terminal_origin": str(dep_terms[0]) if isinstance(dep_terms, list) and dep_terms else None,
+                "terminal_destination": str(arr_terms[0]) if isinstance(arr_terms, list) and arr_terms else None,
+                "scheduled_out": sched_out,
+                "estimated_out": sched_out,
+                "scheduled_in": sched_in,
+                "estimated_in": sched_in,
+                "duration": r.get("duration"),
+            }]
+        return []
 
     if normalize_text(date):
         selected = select_flight(flights, date)
-        return [selected] if selected else []
+        if selected:
+            return [selected]
+        # Date didn't match today's live flight — fall back to /routes for future dates
+        routes_url = f"{AIRLABS_BASE_URL}/routes?{query}"
+        route_payload = _airlabs_get(http, routes_url, timeout, allow_not_found=True)
+        route_entries = _parse_airlabs_payload(route_payload) if route_payload is not None else []
+        if route_entries:
+            r = route_entries[0]
+            date_prefix = normalize_text(date) or ""
+            dep_t = normalize_text(r.get("dep_time")) or normalize_text(r.get("dep_time_utc"))
+            arr_t = normalize_text(r.get("arr_time")) or normalize_text(r.get("arr_time_utc"))
+            sched_out = f"{date_prefix} {dep_t}" if (date_prefix and dep_t) else dep_t
+            sched_in = f"{date_prefix} {arr_t}" if (date_prefix and arr_t) else arr_t
+            dep_terms = r.get("dep_terminals")
+            arr_terms = r.get("arr_terminals")
+            return [{
+                "ident": normalize_text(r.get("flight_iata")) or ident,
+                "status": "scheduled",
+                "origin": normalize_text(r.get("dep_iata")),
+                "destination": normalize_text(r.get("arr_iata")),
+                "terminal_origin": str(dep_terms[0]) if isinstance(dep_terms, list) and dep_terms else None,
+                "terminal_destination": str(arr_terms[0]) if isinstance(arr_terms, list) and arr_terms else None,
+                "scheduled_out": sched_out,
+                "estimated_out": sched_out,
+                "scheduled_in": sched_in,
+                "estimated_in": sched_in,
+                "duration": r.get("duration"),
+            }]
+        return []
     return flights
 
 
