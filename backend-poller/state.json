@@ -46,7 +46,7 @@
     "inbound": null,
     "inbound_airborne": false,
     "initialized": true,
-    "last_polled_at": "2026-12-23T07:42:44Z",
+    "last_polled_at": "2026-12-23T10:57:42Z",
     "origin": "BOM",
     "registration": null,
     "scheduled_in": "2026-12-24 07:10",
@@ -57,6 +57,6 @@
     "status": "scheduled",
     "terminal_destination": "1",
     "terminal_origin": "2",
-    "updated_at": "2026-12-23T07:42:44Z"
+    "updated_at": "2026-12-23T10:57:42Z"
   }
 }
