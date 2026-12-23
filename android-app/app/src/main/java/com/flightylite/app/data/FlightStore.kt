@@ -134,6 +134,12 @@ class FlightStore(private val context: Context) {
         }
     }
 
+    suspend fun clearAlerts() {
+        context.flightDataStore.edit { editable ->
+            editable[Keys.ALERTS_JSON] = FlightJsonCodec.encodeAlerts(emptyList())
+        }
+    }
+
     suspend fun appendAlertAndUpdateFlight(
         alert: FlightAlert,
         status: String? = null,

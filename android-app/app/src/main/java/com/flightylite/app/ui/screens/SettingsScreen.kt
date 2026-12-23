@@ -76,6 +76,7 @@ fun SettingsScreen(
     onSaveApiKey: (String) -> Unit,
     onSaveGitHubToken: (String) -> Unit,
     onSendTestNotification: () -> Unit,
+    onClearAlerts: () -> Unit = {},
     onBackClick: () -> Unit
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -320,19 +321,31 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         ChecklistRow("1. Grant notification permission on Android 13+.")
                         ChecklistRow("2. Verify high-priority channel 'flight_alerts' vibrates.")
-                        ChecklistRow("3. Tap the alert to open UA142 details & alert history.")
+                        ChecklistRow("3. Tap the alert to open flight details & alert history.")
                         Spacer(modifier = Modifier.height(14.dp))
-                        Button(
-                            onClick = onSendTestNotification,
-                            shape = RoundedCornerShape(999.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = SettingsGreen,
-                                contentColor = Color.White
-                            )
-                        ) {
-                            Icon(Icons.Rounded.NotificationsActive, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Send Local Test Alert", fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                onClick = onSendTestNotification,
+                                shape = RoundedCornerShape(999.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = SettingsGreen,
+                                    contentColor = Color.White
+                                )
+                            ) {
+                                Icon(Icons.Rounded.NotificationsActive, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Send Test Alert", fontWeight = FontWeight.SemiBold)
+                            }
+                            Button(
+                                onClick = onClearAlerts,
+                                shape = RoundedCornerShape(999.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFFFF3B30).copy(alpha = 0.12f),
+                                    contentColor = Color(0xFFFF3B30)
+                                )
+                            ) {
+                                Text("Clear Alerts", fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }

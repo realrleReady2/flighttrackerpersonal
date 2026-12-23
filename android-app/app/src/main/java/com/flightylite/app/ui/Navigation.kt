@@ -99,6 +99,7 @@ fun FlightyLiteNavGraph(
                 onSaveApiKey = viewModel::saveAeroApiKey,
                 onSaveGitHubToken = viewModel::saveGitHubToken,
                 onSendTestNotification = viewModel::sendLocalTestNotification,
+                onClearAlerts = viewModel::clearAllAlerts,
                 onBackClick = { navController.popBackStack() }
             )
         }

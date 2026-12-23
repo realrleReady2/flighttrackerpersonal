@@ -213,6 +213,13 @@ class FlightViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun clearAllAlerts() {
+        viewModelScope.launch {
+            store.clearAlerts()
+            _statusMessage.value = "Alert history cleared."
+        }
+    }
+
     fun removeFlight(ident: String) {
         val cleanIdent = ident.trim().uppercase(Locale.US)
         viewModelScope.launch {
