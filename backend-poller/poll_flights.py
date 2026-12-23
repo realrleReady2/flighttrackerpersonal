@@ -29,8 +29,12 @@ LOGGER = logging.getLogger("flight-poller")
 
 AIRLABS_BASE_URL = "https://airlabs.co/api/v9"
 AIRLABS_TIMEOUT_SECONDS = 20
+AVIATIONSTACK_BASE_URL = "http://api.aviationstack.com/v1/flights"
+AVIATIONSTACK_TIMEOUT_SECONDS = 8
 ADSB_LOL_BASE_URL = "https://api.adsb.lol/v2/reg"
 ADSB_LOL_TIMEOUT_SECONDS = 8
+AIRPLANES_LIVE_BASE_URL = "https://api.airplanes.live/v2/reg"
+AIRPLANES_LIVE_TIMEOUT_SECONDS = 8
 
 FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging"
 FCM_ENDPOINT = "https://fcm.googleapis.com/v1/projects/{project_id}/messages:send"
@@ -400,6 +404,212 @@ def fetch_flights(
     return flights
 
 
+AVIATIONSTACK_MISSING_TRIGGER_FIELDS = (
+    "gate_origin",
+    "terminal_origin",
+    "registration",
+    "estimated_out",
+)
+AVIATIONSTACK_FILL_FIELDS = (
+    "origin",
+    "destination",
+    "gate_origin",
+    "terminal_origin",
+    "gate_destination",
+    "terminal_destination",
+    "scheduled_out",
+    "estimated_out",
+    "scheduled_in",
+    "estimated_in",
+    "registration",
+    "status",
+)
+
+
+def normalize_aviationstack_flight(raw: Any) -> Optional[Dict[str, Any]]:
+    """Map an Aviationstack ``data`` entry onto our normalized flight fields."""
+    if not isinstance(raw, dict):
+        return None
+    departure = raw.get("departure") if isinstance(raw.get("departure"), dict) else {}
+    arrival = raw.get("arrival") if isinstance(raw.get("arrival"), dict) else {}
+    aircraft = raw.get("aircraft") if isinstance(raw.get("aircraft"), dict) else {}
+    flight_info = raw.get("flight") if isinstance(raw.get("flight"), dict) else {}
+
+    normalized: Dict[str, Any] = {}
+    ident = _first_text(flight_info, ("iata", "number"))
+    if ident:
+        normalized["ident"] = ident
+    status = _first_text(raw, ("flight_status", "status"))
+    if status:
+        normalized["status"] = status
+    origin = _first_text(departure, ("iata",))
+    if origin:
+        normalized["origin"] = origin
+    destination = _first_text(arrival, ("iata",))
+    if destination:
+        normalized["destination"] = destination
+    for field, source, keys in (
+        ("gate_origin", departure, ("gate",)),
+        ("terminal_origin", departure, ("terminal",)),
+        ("gate_destination", arrival, ("gate",)),
+        ("terminal_destination", arrival, ("terminal",)),
+    ):
+        value = _first_text(source, keys)
+        if value:
+            normalized[field] = value
+    for field, source, keys in (
+        ("scheduled_out", departure, ("scheduled",)),
+        ("estimated_out", departure, ("estimated",)),
+        ("scheduled_in", arrival, ("scheduled",)),
+        ("estimated_in", arrival, ("estimated",)),
+    ):
+        value = normalize_timestamp(_first_value(source, keys))
+        if value:
+            normalized[field] = value
+    registration = _first_text(aircraft, ("registration",)) or _first_text(
+        raw, ("reg_number", "registration")
+    )
+    if registration:
+        normalized["registration"] = registration
+    return normalized or None
+
+
+def _aviationstack_entry_date(raw: Any) -> Optional[str]:
+    if not isinstance(raw, dict):
+        return None
+    raw_date = normalize_text(raw.get("flight_date"))
+    if raw_date:
+        parsed = parse_iso_utc(raw_date)
+        if parsed is not None:
+            return parsed.date().isoformat()
+        try:
+            return datetime.strptime(raw_date, "%Y-%m-%d").date().isoformat()
+        except ValueError:
+            pass
+    departure = raw.get("departure") if isinstance(raw.get("departure"), dict) else {}
+    scheduled = normalize_timestamp(_first_value(departure, ("scheduled",)))
+    parsed = parse_iso_utc(scheduled)
+    if parsed is not None:
+        return parsed.date().isoformat()
+    return None
+
+
+def _select_aviationstack_entry(entries: Iterable[Any], date: Any = None) -> Optional[Dict[str, Any]]:
+    valid = [entry for entry in entries if isinstance(entry, dict)]
+    if not valid:
+        return None
+    date_text = normalize_text(date)
+    if not date_text:
+        return valid[0]
+    try:
+        target_day = datetime.strptime(date_text[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return valid[0]
+    best: Optional[Dict[str, Any]] = None
+    best_diff: Optional[int] = None
+    for entry in valid:
+        entry_date = _aviationstack_entry_date(entry)
+        if not entry_date:
+            continue
+        try:
+            entry_day = datetime.strptime(entry_date, "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        diff = abs((entry_day - target_day).days)
+        if diff > 1:
+            continue
+        if best is None or best_diff is None or diff < best_diff:
+            best = entry
+            best_diff = diff
+    return best if best is not None else valid[0]
+
+
+def fetch_aviationstack_flight(
+    ident: str,
+    api_key: str,
+    *,
+    session: Any = None,
+    timeout: int = AVIATIONSTACK_TIMEOUT_SECONDS,
+    date: Any = None,
+) -> Optional[Dict[str, Any]]:
+    """Look up a flight on Aviationstack; return None gracefully on any failure."""
+    key = normalize_text(api_key)
+    ident_text = normalize_text(ident)
+    if not key or not ident_text:
+        return None
+    http = session or requests
+    url = (
+        f"{AVIATIONSTACK_BASE_URL}?access_key={quote(key, safe='')}"
+        f"&flight_iata={quote(ident_text, safe='')}"
+    )
+    try:
+        response = http.get(
+            url,
+            headers={"Accept": "application/json"},
+            timeout=timeout,
+        )
+        if getattr(response, "status_code", 200) >= 400:
+            LOGGER.info(
+                "Aviationstack returned HTTP %s for %s", response.status_code, ident_text
+            )
+            return None
+        response.raise_for_status()
+        payload = response.json()
+    except Exception as exc:  # noqa: BLE001 - fallback must never fail a poll
+        LOGGER.warning("Aviationstack lookup failed for %s: %s", ident_text, exc)
+        return None
+
+    if not isinstance(payload, dict):
+        return None
+    if payload.get("error"):
+        LOGGER.warning("Aviationstack error for %s: %s", ident_text, payload.get("error"))
+        return None
+    data = payload.get("data")
+    if not isinstance(data, list) or not data:
+        return None
+    entry = _select_aviationstack_entry(data, date)
+    if entry is None:
+        return None
+    return normalize_aviationstack_flight(entry)
+
+
+def needs_aviationstack_enrichment(flight: Optional[Dict[str, Any]]) -> bool:
+    """True when AirLabs returned nothing or is missing fields we track."""
+    if not isinstance(flight, dict):
+        return True
+    return any(
+        normalize_text(flight.get(field)) is None
+        for field in AVIATIONSTACK_MISSING_TRIGGER_FIELDS
+    )
+
+
+def aviationstack_agrees(flight: Dict[str, Any], av_flight: Dict[str, Any]) -> bool:
+    """Return True when both sources agree on every comparable route/status field."""
+    compared = 0
+    for field in ("origin", "destination", "status"):
+        left = normalize_text(flight.get(field))
+        right = normalize_text(av_flight.get(field))
+        if left and right:
+            compared += 1
+            if left.casefold() != right.casefold():
+                return False
+    return compared > 0
+
+
+def merge_flight_fields(
+    flight: Dict[str, Any], fallback: Dict[str, Any]
+) -> Dict[str, Any]:
+    """Fill missing fields from ``fallback`` without overwriting valid values."""
+    merged = dict(flight)
+    for field in AVIATIONSTACK_FILL_FIELDS:
+        if normalize_text(merged.get(field)) is not None:
+            continue
+        value = normalize_text(fallback.get(field))
+        if value is not None:
+            merged[field] = value
+    return merged
+
+
 def parse_adsb_aircraft(
     entry: Any, registration: Optional[str] = None
 ) -> Optional[Dict[str, Any]]:
@@ -481,6 +691,85 @@ def fetch_adsb_aircraft(
     return None
 
 
+def fetch_airplanes_live_aircraft(
+    registration: Any,
+    *,
+    session: Any = None,
+    timeout: int = AIRPLANES_LIVE_TIMEOUT_SECONDS,
+) -> Optional[Dict[str, Any]]:
+    """Look up a tail number on airplanes.live; return None gracefully on failure."""
+    reg = normalize_text(registration)
+    if not reg:
+        return None
+    http = session or requests
+    url = f"{AIRPLANES_LIVE_BASE_URL}/{quote(reg, safe='')}"
+    try:
+        response = http.get(
+            url,
+            headers={"Accept": "application/json"},
+            timeout=timeout,
+        )
+        if getattr(response, "status_code", 200) >= 400:
+            LOGGER.info(
+                "airplanes.live returned HTTP %s for %s", response.status_code, reg
+            )
+            return None
+        response.raise_for_status()
+        payload = response.json()
+    except Exception as exc:  # noqa: BLE001 - live enrichment must never fail a poll
+        LOGGER.warning("airplanes.live lookup failed for %s: %s", reg, exc)
+        return None
+
+    if not isinstance(payload, dict):
+        return None
+    aircraft = payload.get("ac")
+    if not isinstance(aircraft, list) or not aircraft:
+        return None
+    for entry in aircraft:
+        parsed = parse_adsb_aircraft(entry, registration=reg)
+        if parsed is not None:
+            return parsed
+    return None
+
+
+def fetch_adsb_live(
+    registration: Any,
+    *,
+    session: Any = None,
+    adsb_timeout: int = ADSB_LOL_TIMEOUT_SECONDS,
+    airplanes_timeout: int = AIRPLANES_LIVE_TIMEOUT_SECONDS,
+) -> Optional[Dict[str, Any]]:
+    """Fetch ADS-B live data from adsb.lol with airplanes.live fallback/cross-check."""
+    reg = normalize_text(registration)
+    if not reg:
+        return None
+    adsb_lol = fetch_adsb_aircraft(reg, session=session, timeout=adsb_timeout)
+    airplanes_live = fetch_airplanes_live_aircraft(
+        reg, session=session, timeout=airplanes_timeout
+    )
+    if adsb_lol is None and airplanes_live is None:
+        return None
+    if adsb_lol is None:
+        return airplanes_live
+    if airplanes_live is None:
+        return adsb_lol
+
+    merged = dict(adsb_lol)
+    for field in (
+        "airborne",
+        "callsign",
+        "altitude_ft",
+        "ground_speed_kt",
+        "lat",
+        "lon",
+    ):
+        if merged.get(field) is None and airplanes_live.get(field) is not None:
+            merged[field] = airplanes_live[field]
+    merged["cross_checked"] = True
+    merged["sources"] = ["adsb.lol", "airplanes.live"]
+    return merged
+
+
 def normalize_adsb_live(raw: Any) -> Optional[Dict[str, Any]]:
     """Return the persisted ``adsb_live`` metadata subset."""
     if not isinstance(raw, dict):
@@ -498,12 +787,24 @@ def normalize_adsb_live(raw: Any) -> Optional[Dict[str, Any]]:
         and ground_speed_kt is None
     ):
         return None
-    return {
+    normalized: Dict[str, Any] = {
         "airborne": airborne,
         "callsign": callsign,
         "altitude_ft": altitude_ft,
         "ground_speed_kt": ground_speed_kt,
     }
+    raw_sources = raw.get("sources")
+    if isinstance(raw_sources, list):
+        sources = [
+            text
+            for text in (normalize_text(item) for item in raw_sources)
+            if text is not None
+        ]
+        if sources:
+            normalized["sources"] = sources
+    if raw.get("cross_checked") is True:
+        normalized["cross_checked"] = True
+    return normalized
 
 
 def callsign_matches_ident(callsign: Any, ident: Any) -> bool:
@@ -1015,12 +1316,26 @@ def process_flight(
     old_snapshot = {field: previous.get(field) for field in TRACKED_FIELDS}
     changes, ignored = diff_snapshots(old_snapshot, snapshot)
 
+    raw_sources = flight.get("sources")
+    if isinstance(raw_sources, list):
+        sources = [
+            text
+            for text in (normalize_text(item) for item in raw_sources)
+            if text is not None
+        ]
+    else:
+        sources = []
+    if not sources:
+        sources = ["airlabs"]
+
     new_record: Dict[str, Any] = {
         "ident": ident,
         "date": normalize_text(config.get("date")),
         "initialized": True,
         "last_polled_at": now_iso,
         "updated_at": now_iso,
+        "sources": sources,
+        "cross_checked": bool(flight.get("cross_checked")),
         "origin": (
             normalize_text(flight.get("origin"))
             or normalize_text(previous.get("origin"))
