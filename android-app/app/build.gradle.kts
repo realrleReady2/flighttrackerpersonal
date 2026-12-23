@@ -91,6 +91,9 @@ dependencies {
     // OkHttp for optional manual AeroAPI refresh
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
+    // Interactive OpenStreetMap map
+    implementation("org.osmdroid:osmdroid-android:6.1.18")
+
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 

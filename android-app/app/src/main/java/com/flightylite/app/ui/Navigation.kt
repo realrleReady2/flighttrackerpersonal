@@ -65,6 +65,7 @@ fun FlightyLiteNavGraph(
         composable(Routes.PROFILE) {
             ProfileScreen(
                 stats = flightStats,
+                flights = flights,
                 onBackClick = { navController.popBackStack() },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) }
             )

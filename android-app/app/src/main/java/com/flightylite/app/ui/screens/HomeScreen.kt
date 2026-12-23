@@ -1,7 +1,7 @@
 package com.flightylite.app.ui.screens
 
+import android.graphics.Paint
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,11 +27,11 @@ import androidx.compose.material.icons.rounded.FlightLand
 import androidx.compose.material.icons.rounded.FlightTakeoff
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -49,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,37 +58,52 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.flightylite.app.data.AirportDirectory
+import com.flightylite.app.data.AirportInfo
 import com.flightylite.app.data.Flight
 import com.flightylite.app.data.FlightStatus
 import com.flightylite.app.ui.theme.FlightColors
+import org.osmdroid.config.Configuration
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.CustomZoomButtonsController
+import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.Polyline
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 private enum class FlightFilter(val label: String) {
-    ALL("All Flights"),
+    ALL("All"),
     ACTIVE("Active"),
     PAST("Past")
 }
 
-private data class MapPoint(
-    val code: String,
-    val x: Float,
-    val y: Float
-)
+private val SheetWhite = Color(0xFFFFFFFF)
+private val SheetFill = Color(0xFFF2F2F7)
+private val InkBlack = Color(0xFF000000)
+private val InkSecondary = Color(0xFF8E8E93)
+private val Hairline = Color(0xFFE5E5EA)
+private val FlightyGreen = Color(0xFF34C759)
+private val FlightyRed = Color(0xFFFF3B30)
+private val FlightyBlue = Color(0xFF0A84FF)
 
 @Composable
 fun HomeScreen(
@@ -106,9 +122,6 @@ fun HomeScreen(
     var selectedFilter by remember { mutableStateOf(FlightFilter.ALL) }
     var showFilterMenu by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
-    var isDarkRadarMode by remember { mutableStateOf(false) }
-    var showWeatherLayer by remember { mutableStateOf(true) }
-    var showAtcLayer by remember { mutableStateOf(false) }
 
     LaunchedEffect(statusMessage) {
         if (!statusMessage.isNullOrBlank()) {
@@ -127,41 +140,34 @@ fun HomeScreen(
     }
 
     Scaffold(
-        containerColor = FlightColors.Background,
+        containerColor = SheetWhite,
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .background(SheetWhite)
         ) {
-            // Top full-bleed stylized aviation map (~40% height, overlapped by sheet at 34%)
-            AviationMapHeader(
+            InteractiveMapHeader(
                 flights = flights,
-                isDarkRadarMode = isDarkRadarMode,
-                showWeatherLayer = showWeatherLayer,
-                showAtcLayer = showAtcLayer,
-                onToggleMapStyle = { isDarkRadarMode = !isDarkRadarMode },
-                onToggleWeather = { showWeatherLayer = !showWeatherLayer },
-                onToggleAtc = { showAtcLayer = !showAtcLayer },
+                activeFlights = activeFlights,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.41f)
+                    .fillMaxHeight(0.47f)
                     .align(Alignment.TopCenter)
             )
 
-            // Floating rounded-top "My Flights" sheet overlapping the map
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.65f)
+                    .fillMaxHeight(0.58f)
                     .align(Alignment.BottomCenter),
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                color = Color(0xFF0E131B),
-                shadowElevation = 16.dp
+                color = SheetWhite,
+                shadowElevation = 18.dp
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Drag handle
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -173,11 +179,10 @@ fun HomeScreen(
                                 .width(38.dp)
                                 .height(4.dp)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(Color.White.copy(alpha = 0.22f))
+                                .background(Hairline)
                         )
                     }
 
-                    // Header row: "My Flights ▾" + Refresh + Profile Avatar
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -194,21 +199,17 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = if (selectedFilter == FlightFilter.ALL) {
-                                        "My Flights"
-                                    } else {
-                                        selectedFilter.label
-                                    },
-                                    fontSize = 24.sp,
+                                    text = "My Flights",
+                                    fontSize = 26.sp,
                                     fontWeight = FontWeight.Bold,
-                                    letterSpacing = (-0.5).sp,
-                                    color = FlightColors.TextPrimary
+                                    letterSpacing = (-0.6).sp,
+                                    color = InkBlack
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Icon(
                                     imageVector = Icons.Rounded.KeyboardArrowDown,
                                     contentDescription = "Filter flights",
-                                    tint = FlightColors.TextSecondary,
+                                    tint = InkBlack,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -216,7 +217,7 @@ fun HomeScreen(
                             DropdownMenu(
                                 expanded = showFilterMenu,
                                 onDismissRequest = { showFilterMenu = false },
-                                modifier = Modifier.background(FlightColors.SurfaceElevated)
+                                modifier = Modifier.background(SheetWhite)
                             ) {
                                 FlightFilter.values().forEach { filter ->
                                     DropdownMenuItem(
@@ -224,9 +225,9 @@ fun HomeScreen(
                                             Text(
                                                 text = filter.label,
                                                 color = if (filter == selectedFilter) {
-                                                    FlightColors.AccentSky
+                                                    FlightyBlue
                                                 } else {
-                                                    FlightColors.TextPrimary
+                                                    InkBlack
                                                 },
                                                 fontWeight = if (filter == selectedFilter) {
                                                     FontWeight.SemiBold
@@ -248,13 +249,11 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // Refresh circular button
                             Box(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFF1B2432))
-                                    .border(1.dp, FlightColors.Border, CircleShape)
+                                    .background(SheetFill)
                                     .clickable(enabled = !isRefreshing, onClick = onRefreshClick),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -262,51 +261,43 @@ fun HomeScreen(
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(18.dp),
                                         strokeWidth = 2.dp,
-                                        color = FlightColors.AccentSky
+                                        color = InkSecondary
                                     )
                                 } else {
                                     Icon(
                                         imageVector = Icons.Rounded.Refresh,
                                         contentDescription = "Refresh flights",
-                                        tint = FlightColors.TextPrimary,
+                                        tint = InkBlack,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
                             }
 
-                            // Profile Avatar circular button
                             Box(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(CircleShape)
-                                    .background(
-                                        Brush.linearGradient(
-                                            colors = listOf(Color(0xFF0EA5E9), Color(0xFF2563EB))
-                                        )
-                                    )
-                                    .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                                    .background(SheetFill)
                                     .clickable(onClick = onOpenProfile),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Person,
                                     contentDescription = "Flighty Passport",
-                                    tint = Color.White,
+                                    tint = InkBlack,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
                     }
 
-                    // Rounded "Search to add flights" pill bar
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 10.dp)
+                            .padding(horizontal = 20.dp, vertical = 8.dp)
                             .clickable { showAddDialog = true },
                         shape = RoundedCornerShape(999.dp),
-                        color = Color(0xFF18202C),
-                        border = BorderStroke(1.dp, Color(0xFF263244))
+                        color = SheetFill
                     ) {
                         Row(
                             modifier = Modifier
@@ -317,19 +308,18 @@ fun HomeScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Search,
                                 contentDescription = null,
-                                tint = FlightColors.TextSecondary,
+                                tint = InkSecondary,
                                 modifier = Modifier.size(19.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
                                 text = "Search to add flights",
                                 fontSize = 15.sp,
-                                color = FlightColors.TextSecondary
+                                color = InkSecondary
                             )
                         }
                     }
 
-                    // Flight sections list
                     if (visibleActive.isEmpty() && visiblePast.isEmpty()) {
                         EmptyFlightsState(
                             onAddClick = { showAddDialog = true },
@@ -339,26 +329,23 @@ fun HomeScreen(
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
-                                start = 16.dp,
-                                end = 16.dp,
-                                top = 4.dp,
+                                start = 20.dp,
+                                end = 20.dp,
+                                top = 2.dp,
                                 bottom = 28.dp
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            )
                         ) {
                             if (selectedFilter == FlightFilter.ALL || selectedFilter == FlightFilter.ACTIVE) {
                                 item(key = "header_active") {
-                                    SectionHeader(
-                                        title = "ACTIVE FLIGHTS (${activeFlights.size})"
-                                    )
+                                    SectionHeader(title = "Active Flights")
                                 }
                                 if (visibleActive.isEmpty()) {
                                     item(key = "empty_active") {
                                         Text(
                                             text = "No active flights right now.",
-                                            color = FlightColors.TextSecondary,
+                                            color = InkSecondary,
                                             fontSize = 13.sp,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
+                                            modifier = Modifier.padding(vertical = 8.dp)
                                         )
                                     }
                                 } else {
@@ -373,18 +360,16 @@ fun HomeScreen(
 
                             if (selectedFilter == FlightFilter.ALL || selectedFilter == FlightFilter.PAST) {
                                 item(key = "header_past") {
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    SectionHeader(
-                                        title = "PAST FLIGHTS (${pastFlights.size})"
-                                    )
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    SectionHeader(title = "Past Flights")
                                 }
                                 if (visiblePast.isEmpty()) {
                                     item(key = "empty_past") {
                                         Text(
                                             text = "No past flights yet.",
-                                            color = FlightColors.TextSecondary,
+                                            color = InkSecondary,
                                             fontSize = 13.sp,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
+                                            modifier = Modifier.padding(vertical = 8.dp)
                                         )
                                     }
                                 } else {
@@ -415,257 +400,186 @@ fun HomeScreen(
 }
 
 @Composable
-private fun AviationMapHeader(
+private fun InteractiveMapHeader(
     flights: List<Flight>,
-    isDarkRadarMode: Boolean,
-    showWeatherLayer: Boolean,
-    showAtcLayer: Boolean,
-    onToggleMapStyle: () -> Unit,
-    onToggleWeather: () -> Unit,
-    onToggleAtc: () -> Unit,
+    activeFlights: List<Flight>,
     modifier: Modifier = Modifier
 ) {
-    val bgBrush = if (isDarkRadarMode) {
-        Brush.verticalGradient(
-            colors = listOf(Color(0xFF061018), Color(0xFF0A1D29), Color(0xFF0E131B))
-        )
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(Color(0xFF0F3B57), Color(0xFF135073), Color(0xFF0F293B))
-        )
-    }
+    val context = LocalContext.current
+    var useAlternateTiles by remember { mutableStateOf(false) }
 
-    val routePairs = remember(flights) {
-        flights.mapNotNull { flight ->
-            val origin = AirportDirectory.lookup(flight.originCode)
-            val dest = AirportDirectory.lookup(flight.destinationCode)
-            if (origin != null && dest != null) {
-                Triple(flight, origin, dest)
-            } else {
-                null
-            }
+    val mapView = remember {
+        Configuration.getInstance().apply {
+            userAgentValue = context.packageName
+            val basePath = File(context.cacheDir, "osmdroid")
+            osmdroidBasePath = basePath
+            osmdroidTileCache = File(basePath, "tiles")
+        }
+        MapView(context).apply {
+            setTileSource(TileSourceFactory.MAPNIK)
+            setMultiTouchControls(true)
+            setMinZoomLevel(2.0)
+            setMaxZoomLevel(19.0)
+            zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
+            controller.setZoom(5.0)
+            controller.setCenter(GeoPoint(INDIA_LAT, INDIA_LON))
+            setBackgroundColor(android.graphics.Color.rgb(214, 232, 244))
         }
     }
 
-    Box(
-        modifier = modifier.background(bgBrush)
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-
-            // Subtle lat/lon grid
-            val gridColor = if (isDarkRadarMode) {
-                Color(0xFF1E3A4C).copy(alpha = 0.45f)
-            } else {
-                Color(0xFF7DD3FC).copy(alpha = 0.16f)
-            }
-            for (i in 1..6) {
-                val x = w * (i / 7f)
-                drawLine(
-                    color = gridColor,
-                    start = Offset(x, 0f),
-                    end = Offset(x, h),
-                    strokeWidth = 1f
-                )
-            }
-            for (i in 1..4) {
-                val y = h * (i / 5f)
-                drawLine(
-                    color = gridColor,
-                    start = Offset(0f, y),
-                    end = Offset(w, y),
-                    strokeWidth = 1f
-                )
-            }
-
-            // Optional soft weather cloud blobs
-            if (showWeatherLayer) {
-                drawCircle(
-                    color = Color.White.copy(alpha = if (isDarkRadarMode) 0.05f else 0.10f),
-                    radius = w * 0.24f,
-                    center = Offset(w * 0.24f, h * 0.34f)
-                )
-                drawCircle(
-                    color = Color(0xFF38BDF8).copy(alpha = if (isDarkRadarMode) 0.08f else 0.11f),
-                    radius = w * 0.20f,
-                    center = Offset(w * 0.68f, h * 0.28f)
-                )
-            }
-
-            // Optional ATC radar rings
-            if (showAtcLayer) {
-                val radarCenter = Offset(w * 0.50f, h * 0.46f)
-                listOf(0.14f, 0.26f, 0.38f).forEach { factor ->
-                    drawCircle(
-                        color = Color(0xFF22C55E).copy(alpha = 0.22f),
-                        radius = w * factor,
-                        center = radarCenter,
-                        style = Stroke(width = 1.4f)
-                    )
-                }
-            }
-
-            // Draw great-circle style curved arcs for tracked flights
-            if (routePairs.isNotEmpty()) {
-                val lats = routePairs.flatMap { listOf(it.second.lat, it.third.lat) }
-                val lons = routePairs.flatMap { listOf(it.second.lon, it.third.lon) }
-                val minLat = (lats.minOrNull() ?: 8.0) - 5.0
-                val maxLat = (lats.maxOrNull() ?: 32.0) + 5.0
-                val minLon = (lons.minOrNull() ?: 68.0) - 8.0
-                val maxLon = (lons.maxOrNull() ?: 88.0) + 8.0
-                val lonSpan = (maxLon - minLon).coerceAtLeast(10.0)
-                val latSpan = (maxLat - minLat).coerceAtLeast(8.0)
-
-                val padX = w * 0.14f
-                val padTop = h * 0.20f
-                val padBottom = h * 0.22f
-                val drawW = (w - padX * 2f).coerceAtLeast(1f)
-                val drawH = (h - padTop - padBottom).coerceAtLeast(1f)
-
-                fun project(lat: Double, lon: Double): Offset {
-                    val nx = ((lon - minLon) / lonSpan).toFloat().coerceIn(0f, 1f)
-                    val ny = (1.0 - (lat - minLat) / latSpan).toFloat().coerceIn(0f, 1f)
-                    return Offset(padX + nx * drawW, padTop + ny * drawH)
-                }
-
-                routePairs.forEach { (flight, origin, dest) ->
-                    val start = project(origin.lat, origin.lon)
-                    val end = project(dest.lat, dest.lon)
-                    val midX = (start.x + end.x) / 2f
-                    val dist = kotlin.math.hypot(
-                        (end.x - start.x).toDouble(),
-                        (end.y - start.y).toDouble()
-                    ).toFloat()
-                    val control = Offset(midX, minOf(start.y, end.y) - dist * 0.28f)
-
-                    val arcColor = when {
-                        flight.status == FlightStatus.DELAYED -> Color(0xFFF59E0B)
-                        flight.isPast -> Color(0xFF94A3B8)
-                        else -> Color(0xFF38BDF8)
-                    }
-
-                    val path = Path().apply {
-                        moveTo(start.x, start.y)
-                        quadraticBezierTo(control.x, control.y, end.x, end.y)
-                    }
-
-                    // Glow stroke
-                    drawPath(
-                        path = path,
-                        color = arcColor.copy(alpha = 0.28f),
-                        style = Stroke(width = 8f, cap = StrokeCap.Round)
-                    )
-                    // Main dashed arc
-                    drawPath(
-                        path = path,
-                        color = arcColor,
-                        style = Stroke(
-                            width = 3f,
-                            cap = StrokeCap.Round,
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
-                        )
-                    )
-
-                    // Origin & Destination glowing dots
-                    listOf(start, end).forEach { pt ->
-                        drawCircle(color = arcColor.copy(alpha = 0.30f), radius = 14f, center = pt)
-                        drawCircle(color = Color.White, radius = 5.5f, center = pt)
-                        drawCircle(color = arcColor, radius = 3.2f, center = pt)
-                    }
-                }
-            } else {
-                // Ambient decorative route arc when no coordinates are available yet
-                val p1 = Offset(w * 0.22f, h * 0.62f)
-                val p2 = Offset(w * 0.72f, h * 0.30f)
-                val ctrl = Offset(w * 0.42f, h * 0.16f)
-                val path = Path().apply {
-                    moveTo(p1.x, p1.y)
-                    quadraticBezierTo(ctrl.x, ctrl.y, p2.x, p2.y)
-                }
-                drawPath(
-                    path = path,
-                    color = Color(0xFF38BDF8).copy(alpha = 0.38f),
-                    style = Stroke(
-                        width = 2.5f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
-                    )
-                )
-                drawCircle(color = Color(0xFF38BDF8).copy(alpha = 0.3f), radius = 12f, center = p1)
-                drawCircle(color = Color.White, radius = 4.5f, center = p1)
-                drawCircle(color = Color(0xFF38BDF8).copy(alpha = 0.3f), radius = 12f, center = p2)
-                drawCircle(color = Color.White, radius = 4.5f, center = p2)
-            }
+    DisposableEffect(Unit) {
+        mapView.onResume()
+        onDispose {
+            mapView.onPause()
+            mapView.onDetach()
         }
+    }
 
-        // Airport IATA label chips positioned lightly over map
-        val labelPoints = remember(flights) {
-            val unique = flights
-                .flatMap { listOf(it.originCode, it.destinationCode) }
-                .map { it.trim().uppercase(Locale.US) }
-                .filter { AirportDirectory.lookup(it) != null }
-                .distinct()
-                .take(4)
-            unique.mapIndexed { idx, code ->
-                when (idx) {
-                    0 -> MapPoint(code, 0.14f, 0.54f)
-                    1 -> MapPoint(code, 0.64f, 0.24f)
-                    2 -> MapPoint(code, 0.40f, 0.64f)
-                    else -> MapPoint(code, 0.74f, 0.56f)
-                }
-            }
-        }
+    Box(modifier = modifier) {
+        AndroidView(
+            factory = { mapView },
+            update = { map ->
+                updateMapOverlays(mapView = map, flights = flights)
+            },
+            modifier = Modifier.fillMaxSize()
+        )
 
-        labelPoints.forEach { point ->
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(
-                        start = (point.x * 320).dp,
-                        top = (point.y * 210).dp
-                    )
-                    .background(Color(0xFF0B0F14).copy(alpha = 0.72f), RoundedCornerShape(6.dp))
-                    .border(0.5.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = point.code,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    letterSpacing = 0.6.sp
-                )
-            }
-        }
-
-        // Top-right frosted circular map control pills (Flighty style)
         Column(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = 16.dp, end = 16.dp),
+                .padding(top = 14.dp, end = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             MapControlPill(
                 icon = Icons.Rounded.Public,
-                contentDescription = "Toggle map style",
-                isActive = isDarkRadarMode,
-                onClick = onToggleMapStyle
+                contentDescription = "Reset map zoom",
+                isActive = false,
+                onClick = {
+                    mapView.controller.setZoom(5.0)
+                    mapView.controller.setCenter(GeoPoint(INDIA_LAT, INDIA_LON))
+                    mapView.invalidate()
+                }
             )
             MapControlPill(
                 icon = Icons.Rounded.Layers,
-                contentDescription = "Toggle weather layer",
-                isActive = showWeatherLayer,
-                onClick = onToggleWeather
+                contentDescription = "Toggle tile style",
+                isActive = useAlternateTiles,
+                onClick = {
+                    useAlternateTiles = !useAlternateTiles
+                    mapView.setTileSource(
+                        if (useAlternateTiles) TileSourceFactory.HIKE else TileSourceFactory.MAPNIK
+                    )
+                    mapView.invalidate()
+                }
             )
             MapControlPill(
-                icon = Icons.Rounded.Sensors,
-                contentDescription = "Toggle radar rings",
-                isActive = showAtcLayer,
-                onClick = onToggleAtc
+                icon = Icons.Rounded.MyLocation,
+                contentDescription = "Center on tracked flight",
+                isActive = false,
+                onClick = {
+                    val targetFlight = activeFlights.firstOrNull {
+                        AirportDirectory.lookup(it.originCode) != null &&
+                            AirportDirectory.lookup(it.destinationCode) != null
+                    } ?: activeFlights.firstOrNull() ?: flights.firstOrNull()
+                    val origin = targetFlight?.let { AirportDirectory.lookup(it.originCode) }
+                    val dest = targetFlight?.let { AirportDirectory.lookup(it.destinationCode) }
+                    when {
+                        origin != null && dest != null -> {
+                            mapView.controller.setZoom(4.5)
+                            mapView.controller.setCenter(
+                                GeoPoint(
+                                    (origin.lat + dest.lat) / 2.0,
+                                    (origin.lon + dest.lon) / 2.0
+                                )
+                            )
+                            mapView.invalidate()
+                        }
+                        origin != null -> {
+                            mapView.controller.setZoom(7.0)
+                            mapView.controller.setCenter(GeoPoint(origin.lat, origin.lon))
+                            mapView.invalidate()
+                        }
+                        else -> {
+                            mapView.controller.setZoom(5.0)
+                            mapView.controller.setCenter(GeoPoint(INDIA_LAT, INDIA_LON))
+                            mapView.invalidate()
+                        }
+                    }
+                }
             )
         }
     }
 }
+
+private fun updateMapOverlays(mapView: MapView, flights: List<Flight>) {
+    mapView.overlays.clear()
+
+    val airports = linkedMapOf<String, AirportInfo>()
+
+    flights.forEach { flight ->
+        val origin = AirportDirectory.lookup(flight.originCode) ?: return@forEach
+        val dest = AirportDirectory.lookup(flight.destinationCode) ?: return@forEach
+        airports[origin.iata] = origin
+        airports[dest.iata] = dest
+
+        val routeColor = when {
+            flight.status == FlightStatus.DELAYED -> Color(0xFFFF9500)
+            flight.isPast -> Color(0xFF8E8E93)
+            flight.status == FlightStatus.IN_AIR -> Color(0xFF34C759)
+            else -> Color(0xFF0A84FF)
+        }
+
+        val polyline = Polyline(mapView).apply {
+            setPoints(buildArcPoints(origin.lat, origin.lon, dest.lat, dest.lon))
+            outlinePaint.color = routeColor.toArgb()
+            outlinePaint.strokeWidth = 8f
+            outlinePaint.style = Paint.Style.STROKE
+            outlinePaint.strokeCap = Paint.Cap.ROUND
+            outlinePaint.strokeJoin = Paint.Join.ROUND
+        }
+        mapView.overlays.add(polyline)
+    }
+
+    airports.values.forEach { airport ->
+        val marker = Marker(mapView).apply {
+            position = GeoPoint(airport.lat, airport.lon)
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+            title = "${airport.iata} · ${airport.city}"
+            snippet = airport.country
+        }
+        mapView.overlays.add(marker)
+    }
+
+    mapView.invalidate()
+}
+
+private fun buildArcPoints(
+    originLat: Double,
+    originLon: Double,
+    destLat: Double,
+    destLon: Double
+): List<GeoPoint> {
+    val steps = 32
+    val dx = destLon - originLon
+    val dy = destLat - originLat
+    val dist = hypot(dx, dy)
+    val bulge = dist * 0.18
+    val perpLat = if (dist == 0.0) 0.0 else -dx / dist
+    val perpLon = if (dist == 0.0) 0.0 else dy / dist
+    val ctrlLat = (originLat + destLat) / 2.0 + perpLat * bulge
+    val ctrlLon = (originLon + destLon) / 2.0 + perpLon * bulge
+
+    return (0..steps).map { i ->
+        val t = i.toDouble() / steps.toDouble()
+        val oneMinusT = 1.0 - t
+        val lat = oneMinusT * oneMinusT * originLat + 2.0 * oneMinusT * t * ctrlLat + t * t * destLat
+        val lon = oneMinusT * oneMinusT * originLon + 2.0 * oneMinusT * t * ctrlLon + t * t * destLon
+        GeoPoint(lat, lon)
+    }
+}
+
+private const val INDIA_LAT = 21.0
+private const val INDIA_LON = 78.9
 
 @Composable
 private fun MapControlPill(
@@ -676,21 +590,21 @@ private fun MapControlPill(
 ) {
     Box(
         modifier = Modifier
-            .size(38.dp)
+            .size(40.dp)
             .clip(CircleShape)
             .background(
                 if (isActive) {
-                    Color(0xFF38BDF8).copy(alpha = 0.28f)
+                    Color.White.copy(alpha = 0.98f)
                 } else {
-                    Color(0xFF0B0F14).copy(alpha = 0.52f)
+                    Color.White.copy(alpha = 0.86f)
                 }
             )
             .border(
-                width = 1.dp,
+                width = 0.5.dp,
                 color = if (isActive) {
-                    Color(0xFF38BDF8).copy(alpha = 0.70f)
+                    FlightyBlue.copy(alpha = 0.55f)
                 } else {
-                    Color.White.copy(alpha = 0.22f)
+                    Color.White.copy(alpha = 0.75f)
                 },
                 shape = CircleShape
             )
@@ -700,8 +614,8 @@ private fun MapControlPill(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (isActive) Color(0xFFBAE6FD) else Color.White.copy(alpha = 0.90f),
-            modifier = Modifier.size(18.dp)
+            tint = if (isActive) FlightyBlue else Color(0xFF1C1C1E),
+            modifier = Modifier.size(19.dp)
         )
     }
 }
@@ -709,12 +623,12 @@ private fun MapControlPill(
 @Composable
 private fun SectionHeader(title: String) {
     Text(
-        text = title,
+        text = title.uppercase(Locale.US),
         fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = 1.1.sp,
-        color = FlightColors.TextSecondary,
-        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+        letterSpacing = 1.0.sp,
+        color = InkSecondary,
+        modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
     )
 }
 
@@ -754,56 +668,48 @@ private fun FlightyRowCard(
     val arrTime = flight.estimatedIn.takeIf { it.isNotBlank() && it != "--:--" }
         ?: flight.scheduledIn.ifBlank { "--:--" }
 
-    Surface(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        color = Color(0xFF151C27),
-        border = BorderStroke(1.dp, Color(0xFF232E3F))
+            .clickable(onClick = onClick)
+            .background(SheetWhite)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .padding(vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Left countdown column (~68.dp)
             Column(
-                modifier = Modifier.width(68.dp),
+                modifier = Modifier.width(72.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
                     text = countdownPair.first,
-                    fontSize = if (countdownPair.first.length <= 3) 22.sp else 13.sp,
+                    fontSize = when {
+                        countdownPair.first.length <= 3 -> 24.sp
+                        countdownPair.first.length <= 5 -> 15.sp
+                        else -> 13.sp
+                    },
                     fontWeight = FontWeight.ExtraBold,
-                    color = statusColor(flight.status),
+                    color = InkBlack,
                     maxLines = 1
                 )
                 if (countdownPair.second.isNotBlank()) {
                     Text(
-                        text = countdownPair.second,
+                        text = countdownPair.second.uppercase(Locale.US),
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.5.sp,
-                        color = FlightColors.TextSecondary,
+                        color = InkSecondary,
                         maxLines = 1
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(54.dp)
-                    .background(Color(0xFF253143))
-            )
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
-            // Right info column
             Column(modifier = Modifier.weight(1f)) {
-                // Top line: Airline badge + Flight number on left, status delta on right
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -812,14 +718,14 @@ private fun FlightyRowCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
-                                .background(Color(0xFF1F2A3C), RoundedCornerShape(5.dp))
+                                .background(Color(0xFFEAF2FF), RoundedCornerShape(5.dp))
                                 .padding(horizontal = 5.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = airlineCode,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = FlightColors.AccentSky
+                                color = FlightyBlue
                             )
                         }
                         Spacer(modifier = Modifier.width(6.dp))
@@ -827,7 +733,7 @@ private fun FlightyRowCard(
                             text = flightNumberDisplay,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = FlightColors.TextPrimary
+                            color = InkSecondary
                         )
                     }
 
@@ -843,19 +749,17 @@ private fun FlightyRowCard(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // Middle line: Bold city-to-city route
                 Text(
                     text = routeTitle,
-                    fontSize = 16.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    color = FlightColors.TextPrimary,
+                    color = InkBlack,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(7.dp))
 
-                // Bottom line: Takeoff/Landing icons + times + Gate/Terminal pill
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -866,46 +770,46 @@ private fun FlightyRowCard(
                             modifier = Modifier
                                 .size(18.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF10B981).copy(alpha = 0.18f)),
+                                .background(FlightyGreen.copy(alpha = 0.16f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.FlightTakeoff,
                                 contentDescription = null,
-                                tint = Color(0xFF10B981),
+                                tint = FlightyGreen,
                                 modifier = Modifier.size(11.dp)
                             )
                         }
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "${flight.originCode.ifBlank { "---" }} $depTime",
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = FlightColors.TextSecondary
+                            color = Color(0xFF3A3A3C)
                         )
 
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
 
                         Box(
                             modifier = Modifier
                                 .size(18.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF38BDF8).copy(alpha = 0.18f)),
+                                .background(FlightyRed.copy(alpha = 0.14f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.FlightLand,
                                 contentDescription = null,
-                                tint = Color(0xFF38BDF8),
+                                tint = FlightyRed,
                                 modifier = Modifier.size(11.dp)
                             )
                         }
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "${flight.destinationCode.ifBlank { "---" }} $arrTime",
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = FlightColors.TextSecondary
+                            color = Color(0xFF3A3A3C)
                         )
                     }
 
@@ -917,51 +821,86 @@ private fun FlightyRowCard(
                         }
                         Box(
                             modifier = Modifier
-                                .background(Color(0xFF1E293B), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .background(SheetFill, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
                         ) {
                             Text(
                                 text = "$term${flight.gateOrigin}",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = FlightColors.TextPrimary
+                                color = Color(0xFF1C1C1E)
                             )
                         }
                     }
                 }
             }
         }
+        HorizontalDivider(color = Hairline, thickness = 0.5.dp)
     }
 }
 
 private fun countdownDisplay(flight: Flight): Pair<String, String> = when (flight.status) {
     FlightStatus.LANDED -> "LANDED" to ""
     FlightStatus.CANCELLED -> "CNCL" to ""
-    FlightStatus.IN_AIR -> "${(flight.progress * 100).toInt()}%" to "IN AIR"
+    FlightStatus.IN_AIR -> "IN AIR" to ""
     FlightStatus.BOARDING -> "NOW" to "BOARDING"
-    FlightStatus.DELAYED -> {
-        if (flight.delayMinutes > 0) "+${flight.delayMinutes}m" to "DELAY"
-        else "LATE" to "DELAYED"
-    }
-    FlightStatus.ON_TIME -> "ON" to "TIME"
-    FlightStatus.SCHEDULED -> {
-        if (flight.scheduledOut != "--:--" && flight.scheduledOut.isNotBlank()) {
-            flight.scheduledOut to "SCHED"
-        } else {
-            "SCHED" to ""
+    else -> {
+        val rawTime = flight.estimatedOut.takeIf { it.isNotBlank() && it != "--:--" }
+            ?: flight.scheduledOut
+        val minutes = minutesUntilDeparture(flight.date, rawTime)
+        when {
+            rawTime.isBlank() || rawTime == "--:--" || minutes == null -> "SCHED" to ""
+            minutes <= 0 -> "SCHED" to ""
+            minutes < 60 -> minutes.toString() to "MINUTES"
+            else -> {
+                val hours = minutes / 60
+                val mins = minutes % 60
+                if (mins == 0) {
+                    "${hours}h" to "HOURS"
+                } else {
+                    "${hours}h" to "$mins MINUTES"
+                }
+            }
         }
     }
 }
 
+private fun minutesUntilDeparture(date: String, rawTime: String): Int? {
+    if (rawTime.isBlank() || rawTime == "--:--") return null
+    val timeFormat = SimpleDateFormat("HH:mm", Locale.US)
+    val parsedTime = runCatching { timeFormat.parse(rawTime.trim()) }.getOrNull() ?: return null
+    val now = Date()
+    val target = Calendar.getInstance().apply {
+        time = now
+        if (date.isNotBlank()) {
+            runCatching { SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(date.trim()) }
+                .getOrNull()
+                ?.let { parsedDate ->
+                    val dateCal = Calendar.getInstance().apply { time = parsedDate }
+                    set(Calendar.YEAR, dateCal.get(Calendar.YEAR))
+                    set(Calendar.MONTH, dateCal.get(Calendar.MONTH))
+                    set(Calendar.DAY_OF_MONTH, dateCal.get(Calendar.DAY_OF_MONTH))
+                }
+        }
+        val timeCal = Calendar.getInstance().apply { time = parsedTime }
+        set(Calendar.HOUR_OF_DAY, timeCal.get(Calendar.HOUR_OF_DAY))
+        set(Calendar.MINUTE, timeCal.get(Calendar.MINUTE))
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    val diffMillis = target.timeInMillis - now.time
+    return (diffMillis / 60000.0).roundToInt()
+}
+
 private fun departureDeltaDisplay(flight: Flight): Pair<String, Color> = when {
-    flight.status == FlightStatus.CANCELLED -> "Cancelled" to Color(0xFFEF4444)
-    flight.status == FlightStatus.LANDED -> "Arrived" to Color(0xFF94A3B8)
-    flight.delayMinutes > 0 -> "Departs ${flight.delayMinutes}m late" to Color(0xFFEF4444)
-    flight.delayMinutes < 0 -> "Departs ${abs(flight.delayMinutes)}m early" to Color(0xFF10B981)
-    flight.status == FlightStatus.DELAYED -> "Delayed" to Color(0xFFEF4444)
-    flight.status == FlightStatus.BOARDING -> "Boarding" to Color(0xFF38BDF8)
-    flight.status == FlightStatus.IN_AIR -> "In Air" to Color(0xFF818CF8)
-    else -> "Departs On Time" to Color(0xFF10B981)
+    flight.status == FlightStatus.CANCELLED -> "Cancelled" to FlightyRed
+    flight.status == FlightStatus.LANDED -> "Arrived" to InkSecondary
+    flight.delayMinutes > 0 -> "Departs ${flight.delayMinutes}m late" to FlightyRed
+    flight.delayMinutes < 0 -> "Departs ${abs(flight.delayMinutes)}m early" to FlightyGreen
+    flight.status == FlightStatus.DELAYED -> "Delayed" to FlightyRed
+    flight.status == FlightStatus.BOARDING -> "Boarding" to FlightyGreen
+    flight.status == FlightStatus.IN_AIR -> "In Air" to FlightyGreen
+    else -> "Departs On Time" to FlightyGreen
 }
 
 @Composable
@@ -980,28 +919,28 @@ private fun EmptyFlightsState(
             text = "No flights tracked yet",
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
-            color = FlightColors.TextPrimary
+            color = InkBlack
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = "Tap \"Search to add flights\" above or hit Refresh to sync tracked flights from GitHub.",
             fontSize = 13.sp,
-            color = FlightColors.TextSecondary
+            color = InkSecondary
         )
         Spacer(modifier = Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = onAddClick,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = FlightColors.AccentSky,
-                    contentColor = Color(0xFF062030)
+                    containerColor = InkBlack,
+                    contentColor = Color.White
                 ),
                 shape = RoundedCornerShape(999.dp)
             ) {
                 Text("Add Flight", fontWeight = FontWeight.SemiBold)
             }
             TextButton(onClick = onRefreshClick) {
-                Text("Sync Now", color = FlightColors.AccentSky)
+                Text("Sync Now", color = FlightyBlue)
             }
         }
     }
@@ -1017,8 +956,8 @@ private fun AddFlightDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF151C27),
-        titleContentColor = FlightColors.TextPrimary,
+        containerColor = SheetWhite,
+        titleContentColor = InkBlack,
         title = {
             Text(
                 text = "Add Flight",
@@ -1030,7 +969,7 @@ private fun AddFlightDialog(
                 Text(
                     text = "Enter a flight number (e.g. 6E656 or AI101) and an optional departure date.",
                     fontSize = 13.sp,
-                    color = FlightColors.TextSecondary
+                    color = InkSecondary
                 )
                 OutlinedTextField(
                     value = ident,
@@ -1039,10 +978,14 @@ private fun AddFlightDialog(
                     placeholder = { Text("6E656") },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = FlightColors.AccentSky,
-                        unfocusedBorderColor = FlightColors.Border,
-                        focusedTextColor = FlightColors.TextPrimary,
-                        unfocusedTextColor = FlightColors.TextPrimary
+                        focusedBorderColor = FlightyBlue,
+                        unfocusedBorderColor = Hairline,
+                        focusedTextColor = InkBlack,
+                        unfocusedTextColor = InkBlack,
+                        focusedLabelColor = FlightyBlue,
+                        unfocusedLabelColor = InkSecondary,
+                        focusedPlaceholderColor = InkSecondary,
+                        unfocusedPlaceholderColor = InkSecondary
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1053,14 +996,18 @@ private fun AddFlightDialog(
                     placeholder = { Text("YYYY-MM-DD") },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = FlightColors.AccentSky,
-                        unfocusedBorderColor = FlightColors.Border,
-                        focusedTextColor = FlightColors.TextPrimary,
-                        unfocusedTextColor = FlightColors.TextPrimary
+                        focusedBorderColor = FlightyBlue,
+                        unfocusedBorderColor = Hairline,
+                        focusedTextColor = InkBlack,
+                        unfocusedTextColor = InkBlack,
+                        focusedLabelColor = FlightyBlue,
+                        unfocusedLabelColor = InkSecondary,
+                        focusedPlaceholderColor = InkSecondary,
+                        unfocusedPlaceholderColor = InkSecondary
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
-                HorizontalDivider(color = FlightColors.Border)
+                HorizontalDivider(color = Hairline)
             }
         },
         confirmButton = {
@@ -1068,8 +1015,8 @@ private fun AddFlightDialog(
                 onClick = { onAdd(ident.trim(), date.trim()) },
                 enabled = ident.trim().isNotBlank(),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = FlightColors.AccentSky,
-                    contentColor = Color(0xFF062030)
+                    containerColor = InkBlack,
+                    contentColor = Color.White
                 )
             ) {
                 Text("Track Flight", fontWeight = FontWeight.SemiBold)
@@ -1077,7 +1024,7 @@ private fun AddFlightDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = FlightColors.TextSecondary)
+                Text("Cancel", color = InkSecondary)
             }
         }
     )

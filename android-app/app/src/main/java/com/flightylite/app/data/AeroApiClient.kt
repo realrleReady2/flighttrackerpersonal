@@ -167,77 +167,110 @@ class AeroApiClient {
             runCatching {
                 val encodedIdent = URLEncoder.encode(ident.trim().uppercase(Locale.US), "UTF-8")
                 val encodedKey = URLEncoder.encode(apiKey.trim(), "UTF-8")
-                val request = Request.Builder()
-                    .url("https://airlabs.co/api/v9/flight?flight_iata=$encodedIdent&api_key=$encodedKey")
-                    .addHeader("Accept", "application/json")
-                    .get()
-                    .build()
+                val item = fetchAirlabsFlightItem(encodedIdent, encodedKey, ident)
 
-                val flight = client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        throw IllegalStateException("AirLabs HTTP ${response.code}: ${response.message}")
-                    }
-                    val body = response.body?.string().orEmpty()
-                    val root = JSONObject(body)
-                    val item = root.optJSONObject("response")
-                        ?: throw IllegalStateException("No flight response returned for $ident")
+                val statusRaw = item.optString("status")
+                val depIata = item.optString("dep_iata").ifBlank { "---" }.uppercase(Locale.US)
+                val arrIata = item.optString("arr_iata").ifBlank { "---" }.uppercase(Locale.US)
+                val depTimeUtc = item.optString("dep_time_utc")
+                val depEstimatedUtc = item.optString("dep_estimated_utc").ifBlank { depTimeUtc }
+                val arrTimeUtc = item.optString("arr_time_utc")
+                val arrEstimatedUtc = item.optString("arr_estimated_utc").ifBlank { arrTimeUtc }
+                val regNumber = item.optString("reg_number").trim()
+                val progress = (item.optDouble("percent", 0.0) / 100.0)
+                    .toFloat()
+                    .coerceIn(0f, 1f)
+                val now = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                val delayMinutes = item.optInt("dep_delayed", 0)
+                val durationMinutes = item.optInt("duration", 0)
+                val originInfo = AirportDirectory.lookup(depIata)
+                val destInfo = AirportDirectory.lookup(arrIata)
 
-                    val statusRaw = item.optString("status")
-                    val depIata = item.optString("dep_iata").ifBlank { "---" }.uppercase(Locale.US)
-                    val arrIata = item.optString("arr_iata").ifBlank { "---" }.uppercase(Locale.US)
-                    val depTimeUtc = item.optString("dep_time_utc")
-                    val depEstimatedUtc = item.optString("dep_estimated_utc").ifBlank { depTimeUtc }
-                    val arrTimeUtc = item.optString("arr_time_utc")
-                    val arrEstimatedUtc = item.optString("arr_estimated_utc").ifBlank { arrTimeUtc }
-                    val regNumber = item.optString("reg_number").trim()
-                    val progress = (item.optDouble("percent", 0.0) / 100.0)
-                        .toFloat()
-                        .coerceIn(0f, 1f)
-                    val now = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-                    val delayMinutes = item.optInt("dep_delayed", 0)
-                    val durationMinutes = item.optInt("duration", 0)
-                    val originInfo = AirportDirectory.lookup(depIata)
-                    val destInfo = AirportDirectory.lookup(arrIata)
-
-                    val liveTelemetry = if (regNumber.isNotBlank()) {
-                        fetchAdsbLolTelemetry(regNumber)
-                    } else {
-                        null
-                    }
-
-                    val resolvedIdent = item.optString("flight_iata")
-                        .ifBlank { ident.trim().uppercase(Locale.US) }
-
-                    Flight(
-                        ident = resolvedIdent,
-                        airline = item.optString("airline_name")
-                            .ifBlank { item.optString("airline_iata").ifBlank { inferAirlineFromIdent(resolvedIdent) } },
-                        originCode = depIata,
-                        originCity = originInfo?.city ?: if (depIata == "---") "" else depIata,
-                        destinationCode = arrIata,
-                        destinationCity = destInfo?.city ?: if (arrIata == "---") "" else arrIata,
-                        scheduledOut = formatAirLabsTime(depTimeUtc),
-                        estimatedOut = formatAirLabsTime(depEstimatedUtc),
-                        scheduledIn = formatAirLabsTime(arrTimeUtc),
-                        estimatedIn = formatAirLabsTime(arrEstimatedUtc),
-                        gateOrigin = item.optString("dep_gate").ifBlank { "TBD" },
-                        terminalOrigin = item.optString("dep_terminal").ifBlank { "-" },
-                        gateDestination = item.optString("arr_gate").ifBlank { "TBD" },
-                        terminalDestination = item.optString("arr_terminal").ifBlank { "-" },
-                        status = FlightStatus.fromRaw(statusRaw),
-                        registration = regNumber.ifBlank { "TBD" },
-                        inboundInfo = liveTelemetry ?: "AirLabs live status refreshed",
-                        progress = progress,
-                        lastUpdated = "Updated $now",
-                        delayMinutes = delayMinutes,
-                        distanceKm = AirportDirectory.haversineKm(depIata, arrIata),
-                        durationMinutes = durationMinutes
-                    )
+                val liveTelemetry = if (regNumber.isNotBlank()) {
+                    fetchAdsbLolTelemetry(regNumber)
+                } else {
+                    null
                 }
 
-                flight
+                val resolvedIdent = item.optString("flight_iata")
+                    .ifBlank { ident.trim().uppercase(Locale.US) }
+
+                Flight(
+                    ident = resolvedIdent,
+                    airline = item.optString("airline_name")
+                        .ifBlank { item.optString("airline_iata").ifBlank { inferAirlineFromIdent(resolvedIdent) } },
+                    originCode = depIata,
+                    originCity = originInfo?.city ?: if (depIata == "---") "" else depIata,
+                    destinationCode = arrIata,
+                    destinationCity = destInfo?.city ?: if (arrIata == "---") "" else arrIata,
+                    scheduledOut = formatAirLabsTime(depTimeUtc),
+                    estimatedOut = formatAirLabsTime(depEstimatedUtc),
+                    scheduledIn = formatAirLabsTime(arrTimeUtc),
+                    estimatedIn = formatAirLabsTime(arrEstimatedUtc),
+                    gateOrigin = item.optString("dep_gate").ifBlank { "TBD" },
+                    terminalOrigin = item.optString("dep_terminal").ifBlank { "-" },
+                    gateDestination = item.optString("arr_gate").ifBlank { "TBD" },
+                    terminalDestination = item.optString("arr_terminal").ifBlank { "-" },
+                    status = FlightStatus.fromRaw(statusRaw),
+                    registration = regNumber.ifBlank { "TBD" },
+                    inboundInfo = liveTelemetry ?: "AirLabs live status refreshed",
+                    progress = progress,
+                    lastUpdated = "Updated $now",
+                    delayMinutes = delayMinutes,
+                    distanceKm = AirportDirectory.haversineKm(depIata, arrIata),
+                    durationMinutes = durationMinutes
+                )
             }
         }
+
+    private fun fetchAirlabsFlightItem(
+        encodedIdent: String,
+        encodedKey: String,
+        ident: String
+    ): JSONObject {
+        val flightRequest = Request.Builder()
+            .url("https://airlabs.co/api/v9/flight?flight_iata=$encodedIdent&api_key=$encodedKey")
+            .addHeader("Accept", "application/json")
+            .get()
+            .build()
+
+        val directItem = client.newCall(flightRequest).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IllegalStateException("AirLabs HTTP ${response.code}: ${response.message}")
+            }
+            val body = response.body?.string().orEmpty()
+            if (body.isBlank()) return@use null
+            val root = JSONObject(body)
+            val flightObj = root.optJSONObject("response")
+            if (flightObj != null && flightObj.length() > 0) flightObj else null
+        }
+        if (directItem != null) return directItem
+
+        val schedulesRequest = Request.Builder()
+            .url("https://airlabs.co/api/v9/schedules?flight_iata=$encodedIdent&api_key=$encodedKey")
+            .addHeader("Accept", "application/json")
+            .get()
+            .build()
+
+        return client.newCall(schedulesRequest).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IllegalStateException("AirLabs schedules HTTP ${response.code}: ${response.message}")
+            }
+            val body = response.body?.string().orEmpty()
+            if (body.isBlank()) {
+                throw IllegalStateException("No flight or schedule response returned for $ident")
+            }
+            val root = JSONObject(body)
+            val arr = root.optJSONArray("response")
+            val scheduleItem = if (arr != null && arr.length() > 0) {
+                arr.optJSONObject(0)
+            } else {
+                root.optJSONObject("response")
+            }
+            scheduleItem?.takeIf { it.length() > 0 }
+                ?: throw IllegalStateException("No flight or schedule response returned for $ident")
+        }
+    }
 
     private fun fetchText(url: String): String? = runCatching {
         val request = Request.Builder()
