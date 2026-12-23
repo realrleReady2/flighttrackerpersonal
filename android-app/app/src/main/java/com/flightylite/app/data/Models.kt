@@ -357,15 +357,18 @@ data class Flight(
 }
 
 data class AppSettings(
-    val aeroApiKey: String = ""
+    val aeroApiKey: String = "",
+    val githubToken: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("aero_api_key", aeroApiKey)
+        put("github_token", githubToken)
     }
 
     companion object {
         fun fromJson(obj: JSONObject): AppSettings = AppSettings(
-            aeroApiKey = obj.optString("aero_api_key", "")
+            aeroApiKey = obj.optString("aero_api_key", ""),
+            githubToken = obj.optString("github_token", "")
         )
     }
 }

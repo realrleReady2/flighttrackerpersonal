@@ -89,9 +89,11 @@ fun FlightyLiteNavGraph(
             SettingsScreen(
                 fcmToken = fcmToken,
                 aeroApiKey = settings.aeroApiKey,
+                githubToken = settings.githubToken,
                 statusMessage = statusMessage,
                 onDismissMessage = viewModel::clearStatusMessage,
                 onSaveApiKey = viewModel::saveAeroApiKey,
+                onSaveGitHubToken = viewModel::saveGitHubToken,
                 onSendTestNotification = viewModel::sendLocalTestNotification,
                 onBackClick = { navController.popBackStack() }
             )

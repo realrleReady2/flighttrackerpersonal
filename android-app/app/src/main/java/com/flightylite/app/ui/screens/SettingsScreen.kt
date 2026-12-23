@@ -70,9 +70,11 @@ private val SettingsGreen = Color(0xFF34C759)
 fun SettingsScreen(
     fcmToken: String,
     aeroApiKey: String,
+    githubToken: String,
     statusMessage: String?,
     onDismissMessage: () -> Unit,
     onSaveApiKey: (String) -> Unit,
+    onSaveGitHubToken: (String) -> Unit,
     onSendTestNotification: () -> Unit,
     onBackClick: () -> Unit
 ) {
@@ -80,6 +82,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     var apiKeyDraft by remember(aeroApiKey) { mutableStateOf(aeroApiKey) }
+    var githubTokenDraft by remember(githubToken) { mutableStateOf(githubToken) }
 
     LaunchedEffect(statusMessage) {
         if (!statusMessage.isNullOrBlank()) {
@@ -241,6 +244,60 @@ fun SettingsScreen(
                             )
                         ) {
                             Text("Save API Key", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+
+            // Optional GitHub Sync Token
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    color = SettingsCard
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Text(
+                            text = "GitHub Sync Token (Optional)",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SettingsInk
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Lets the app add new flights directly to backend-poller/flights.json on GitHub. Stored locally on this device.",
+                            fontSize = 14.sp,
+                            color = SettingsSecondary
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedTextField(
+                            value = githubTokenDraft,
+                            onValueChange = { githubTokenDraft = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Personal Access Token") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = SettingsBg,
+                                unfocusedContainerColor = SettingsBg,
+                                focusedBorderColor = SettingsBlue,
+                                unfocusedBorderColor = SettingsHairline,
+                                focusedTextColor = SettingsInk,
+                                unfocusedTextColor = SettingsInk,
+                                focusedLabelColor = SettingsBlue,
+                                unfocusedLabelColor = SettingsSecondary
+                            )
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        OutlinedButton(
+                            onClick = { onSaveGitHubToken(githubTokenDraft) },
+                            shape = RoundedCornerShape(999.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = SettingsBlue
+                            )
+                        ) {
+                            Text("Save", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

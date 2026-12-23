@@ -200,6 +200,15 @@ class FlightStore(private val context: Context) {
         }
     }
 
+    suspend fun saveGitHubToken(token: String) {
+        context.flightDataStore.edit { editable ->
+            val raw = editable[Keys.SETTINGS_JSON]
+            val current = if (raw.isNullOrBlank()) AppSettings()
+            else runCatching { AppSettings.fromJson(JSONObject(raw)) }.getOrDefault(AppSettings())
+            editable[Keys.SETTINGS_JSON] = current.copy(githubToken = token.trim()).toJson().toString()
+        }
+    }
+
     suspend fun saveFcmToken(token: String) {
         context.flightDataStore.edit { editable ->
             editable[Keys.FCM_TOKEN] = token

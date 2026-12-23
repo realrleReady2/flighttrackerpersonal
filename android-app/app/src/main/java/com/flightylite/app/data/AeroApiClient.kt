@@ -1,9 +1,12 @@
 package com.flightylite.app.data
 
+import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -193,6 +196,86 @@ class AeroApiClient {
         }
 
         result
+    }
+
+    suspend fun addFlightToGitHub(
+        ident: String,
+        date: String,
+        githubToken: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanIdent = ident.trim().uppercase(Locale.US)
+            val cleanDate = date.trim()
+            val token = githubToken.trim()
+            require(cleanIdent.isNotBlank()) { "Flight ident cannot be empty" }
+            require(token.isNotBlank()) { "GitHub token is required" }
+
+            val getRequest = Request.Builder()
+                .url(GITHUB_CONTENTS_FLIGHTS_URL)
+                .addHeader("Authorization", "Bearer $token")
+                .addHeader("Accept", "application/vnd.github+json")
+                .get()
+                .build()
+
+            val (currentSha, decodedJson) = client.newCall(getRequest).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw IllegalStateException("GitHub GET HTTP ${response.code}: ${response.message}")
+                }
+                val root = JSONObject(body)
+                val sha = root.optString("sha").takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("Missing sha in GitHub response")
+                val encodedContent = root.optString("content").replace("\n", "").replace("\r", "")
+                val decoded = String(Base64.decode(encodedContent, Base64.DEFAULT), Charsets.UTF_8)
+                sha to decoded
+            }
+
+            val flightsArray = if (decodedJson.isBlank()) JSONArray() else JSONArray(decodedJson)
+            var alreadyExists = false
+            for (i in 0 until flightsArray.length()) {
+                val item = flightsArray.optJSONObject(i) ?: continue
+                val existingIdent = item.optString("ident").trim().uppercase(Locale.US)
+                val existingDate = item.optString("date").trim()
+                if (existingIdent == cleanIdent && existingDate == cleanDate) {
+                    alreadyExists = true
+                    break
+                }
+            }
+
+            if (alreadyExists) {
+                return@runCatching
+            }
+
+            flightsArray.put(
+                JSONObject().apply {
+                    put("ident", cleanIdent)
+                    put("date", cleanDate)
+                    put("active", true)
+                }
+            )
+
+            val updatedJson = flightsArray.toString(2) + "\n"
+            val base64Content = Base64.encodeToString(updatedJson.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+
+            val payload = JSONObject().apply {
+                put("message", "Add $cleanIdent from Flighty-Lite app")
+                put("content", base64Content)
+                put("sha", currentSha)
+            }.toString()
+
+            val putRequest = Request.Builder()
+                .url(GITHUB_CONTENTS_FLIGHTS_URL)
+                .addHeader("Authorization", "Bearer $token")
+                .addHeader("Accept", "application/vnd.github+json")
+                .put(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+
+            client.newCall(putRequest).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw IllegalStateException("GitHub PUT HTTP ${response.code}: ${response.message}")
+                }
+            }
+        }
     }
 
     suspend fun fetchFlight(ident: String, apiKey: String): Result<Flight> =
@@ -424,6 +507,8 @@ class AeroApiClient {
             "https://raw.githubusercontent.com/realrleReady2/flighttrackerpersonal/main/backend-poller/flights.json"
         private const val GITHUB_STATE_URL =
             "https://raw.githubusercontent.com/realrleReady2/flighttrackerpersonal/main/backend-poller/state.json"
+        private const val GITHUB_CONTENTS_FLIGHTS_URL =
+            "https://api.github.com/repos/realrleReady2/flighttrackerpersonal/contents/backend-poller/flights.json"
 
         fun inferAirlineFromIdent(ident: String): String {
             val prefix = ident.trim().uppercase(Locale.US).take(2)

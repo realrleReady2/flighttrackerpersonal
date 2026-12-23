@@ -109,11 +109,22 @@ class FlightViewModel(application: Application) : AndroidViewModel(application) 
 
     fun saveAeroApiKey(apiKey: String) {
         viewModelScope.launch {
-            store.saveSettings(AppSettings(aeroApiKey = apiKey.trim()))
+            store.saveSettings(settings.value.copy(aeroApiKey = apiKey.trim()))
             _statusMessage.value = if (apiKey.isBlank()) {
                 "AirLabs API key cleared."
             } else {
                 "AirLabs API key saved locally."
+            }
+        }
+    }
+
+    fun saveGitHubToken(token: String) {
+        viewModelScope.launch {
+            store.saveGitHubToken(token)
+            _statusMessage.value = if (token.isBlank()) {
+                "GitHub sync token cleared."
+            } else {
+                "GitHub sync token saved locally."
             }
         }
     }
@@ -159,17 +170,31 @@ class FlightViewModel(application: Application) : AndroidViewModel(application) 
         )
 
         viewModelScope.launch {
+            val cleanDate = date.trim()
             store.addOrUpdateFlight(placeholder)
-            _statusMessage.value = "Added $cleanIdent."
             val apiKey = settings.value.aeroApiKey
             if (apiKey.isNotBlank()) {
                 aeroApiClient.fetchFlight(cleanIdent, apiKey).onSuccess { enriched ->
                     store.addOrUpdateFlight(
                         enriched.copy(
-                            date = date.trim().ifBlank { enriched.date }
+                            date = cleanDate.ifBlank { enriched.date }
                         )
                     )
                 }
+            }
+
+            val githubToken = settings.value.githubToken
+            if (githubToken.isNotBlank()) {
+                aeroApiClient.addFlightToGitHub(cleanIdent, cleanDate, githubToken)
+                    .onSuccess {
+                        _statusMessage.value = "Added $cleanIdent & synced to GitHub"
+                    }
+                    .onFailure { error ->
+                        val reason = error.message?.take(60) ?: "unknown error"
+                        _statusMessage.value = "Added $cleanIdent locally; GitHub sync failed: $reason"
+                    }
+            } else {
+                _statusMessage.value = "Added $cleanIdent."
             }
         }
     }
