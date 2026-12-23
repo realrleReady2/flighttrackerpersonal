@@ -278,6 +278,77 @@ class AeroApiClient {
         }
     }
 
+    suspend fun removeFlightFromGitHub(
+        ident: String,
+        githubToken: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanIdent = ident.trim().uppercase(Locale.US)
+            val token = githubToken.trim()
+            require(cleanIdent.isNotBlank()) { "Flight ident cannot be empty" }
+            require(token.isNotBlank()) { "GitHub token is required" }
+
+            val getRequest = Request.Builder()
+                .url(GITHUB_CONTENTS_FLIGHTS_URL)
+                .addHeader("Authorization", "Bearer $token")
+                .addHeader("Accept", "application/vnd.github+json")
+                .get()
+                .build()
+
+            val (currentSha, decodedJson) = client.newCall(getRequest).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw IllegalStateException("GitHub GET HTTP ${response.code}: ${response.message}")
+                }
+                val root = JSONObject(body)
+                val sha = root.optString("sha").takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("Missing sha in GitHub response")
+                val encodedContent = root.optString("content").replace("\n", "").replace("\r", "")
+                val decoded = String(Base64.decode(encodedContent, Base64.DEFAULT), Charsets.UTF_8)
+                sha to decoded
+            }
+
+            val flightsArray = if (decodedJson.isBlank()) JSONArray() else JSONArray(decodedJson)
+            val updatedArray = JSONArray()
+            var removed = false
+            for (i in 0 until flightsArray.length()) {
+                val item = flightsArray.optJSONObject(i) ?: continue
+                val existingIdent = item.optString("ident").trim().uppercase(Locale.US)
+                if (existingIdent == cleanIdent) {
+                    removed = true
+                } else {
+                    updatedArray.put(item)
+                }
+            }
+
+            if (!removed) {
+                return@runCatching
+            }
+
+            val updatedJson = updatedArray.toString(2) + "\n"
+            val base64Content = Base64.encodeToString(updatedJson.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+
+            val payload = JSONObject().apply {
+                put("message", "Remove $cleanIdent from Flighty-Lite app")
+                put("content", base64Content)
+                put("sha", currentSha)
+            }.toString()
+
+            val putRequest = Request.Builder()
+                .url(GITHUB_CONTENTS_FLIGHTS_URL)
+                .addHeader("Authorization", "Bearer $token")
+                .addHeader("Accept", "application/vnd.github+json")
+                .put(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+
+            client.newCall(putRequest).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw IllegalStateException("GitHub PUT HTTP ${response.code}: ${response.message}")
+                }
+            }
+        }
+    }
+
     suspend fun fetchFlight(ident: String, apiKey: String): Result<Flight> =
         withContext(Dispatchers.IO) {
             runCatching {

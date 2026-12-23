@@ -86,7 +86,21 @@ class FlightViewModel(application: Application) : AndroidViewModel(application) 
         syncFromGitHub()
         viewModelScope.launch {
             store.flightsFlow
-                .map { list -> list.firstOrNull { !it.isPast } }
+                .map { list ->
+                    list.filterNot { it.isPast }
+                        .sortedWith(
+                            compareBy<Flight> {
+                                val hasData = it.originCode != "---" && it.scheduledOut != "--:--"
+                                if (hasData) 0 else 1
+                            }.thenBy {
+                                it.date.ifBlank { "9999-99-99" }
+                            }.thenBy {
+                                it.scheduledOut.takeIf { time -> time != "--:--" && time.isNotBlank() }
+                                    ?: "99:99"
+                            }
+                        )
+                        .firstOrNull()
+                }
                 .collect { firstActiveFlight ->
                     if (firstActiveFlight != null) {
                         NotificationHelper.showLiveFlightActivity(getApplication(), firstActiveFlight)
@@ -200,9 +214,22 @@ class FlightViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun removeFlight(ident: String) {
+        val cleanIdent = ident.trim().uppercase(Locale.US)
         viewModelScope.launch {
-            store.removeFlight(ident)
-            _statusMessage.value = "Removed ${ident.uppercase(Locale.US)}."
+            store.removeFlight(cleanIdent)
+            val githubToken = settings.value.githubToken
+            if (githubToken.isNotBlank()) {
+                aeroApiClient.removeFlightFromGitHub(cleanIdent, githubToken)
+                    .onSuccess {
+                        _statusMessage.value = "Removed $cleanIdent & synced to GitHub."
+                    }
+                    .onFailure { error ->
+                        val reason = error.message?.take(60) ?: "unknown error"
+                        _statusMessage.value = "Removed $cleanIdent locally; GitHub sync failed: $reason"
+                    }
+            } else {
+                _statusMessage.value = "Removed $cleanIdent."
+            }
         }
     }
 

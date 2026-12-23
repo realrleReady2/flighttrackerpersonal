@@ -81,7 +81,11 @@ fun FlightyLiteNavGraph(
             FlightDetailScreen(
                 flight = flight,
                 alerts = flightAlerts,
-                onBackClick = { navController.popBackStack() }
+                onBackClick = { navController.popBackStack() },
+                onDeleteFlight = { id ->
+                    viewModel.removeFlight(id)
+                    navController.popBackStack()
+                }
             )
         }
 
