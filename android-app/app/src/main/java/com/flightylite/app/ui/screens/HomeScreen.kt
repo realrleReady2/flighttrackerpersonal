@@ -533,7 +533,10 @@ private fun AviationMapHeader(
                     val start = project(origin.lat, origin.lon)
                     val end = project(dest.lat, dest.lon)
                     val midX = (start.x + end.x) / 2f
-                    val dist = kotlin.math.hypot(end.x - start.x, end.y - start.y)
+                    val dist = kotlin.math.hypot(
+                        (end.x - start.x).toDouble(),
+                        (end.y - start.y).toDouble()
+                    ).toFloat()
                     val control = Offset(midX, minOf(start.y, end.y) - dist * 0.28f)
 
                     val arcColor = when {

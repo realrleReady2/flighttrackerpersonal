@@ -20,13 +20,6 @@ class AeroApiClient {
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
-    private companion object {
-        const val GITHUB_FLIGHTS_URL =
-            "https://raw.githubusercontent.com/realrleReady2/flighttrackerpersonal/main/backend-poller/flights.json"
-        const val GITHUB_STATE_URL =
-            "https://raw.githubusercontent.com/realrleReady2/flighttrackerpersonal/main/backend-poller/state.json"
-    }
-
     suspend fun fetchGitHubTrackedFlights(): List<Flight> = withContext(Dispatchers.IO) {
         val flightsRaw = fetchText(GITHUB_FLIGHTS_URL) ?: return@withContext emptyList()
         val stateRaw = fetchText(GITHUB_STATE_URL)
@@ -330,6 +323,11 @@ class AeroApiClient {
     }
 
     companion object AirlineLookup {
+        private const val GITHUB_FLIGHTS_URL =
+            "https://raw.githubusercontent.com/realrleReady2/flighttrackerpersonal/main/backend-poller/flights.json"
+        private const val GITHUB_STATE_URL =
+            "https://raw.githubusercontent.com/realrleReady2/flighttrackerpersonal/main/backend-poller/state.json"
+
         fun inferAirlineFromIdent(ident: String): String {
             val prefix = ident.trim().uppercase(Locale.US).take(2)
             return when (prefix) {
