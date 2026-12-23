@@ -557,6 +557,21 @@ def select_flight(
     for flight in valid:
         if flight_date(flight) == date_text:
             return flight
+    # Handle local-vs-UTC timezone rollover (e.g., 05:00 IST on Dec 23 is 23:30 UTC on Dec 22)
+    try:
+        target_day = datetime.strptime(date_text, "%Y-%m-%d").date()
+    except ValueError:
+        target_day = None
+    if target_day is not None:
+        for flight in valid:
+            f_date_str = flight_date(flight)
+            if f_date_str:
+                try:
+                    f_day = datetime.strptime(f_date_str, "%Y-%m-%d").date()
+                    if abs((f_day - target_day).days) <= 1:
+                        return flight
+                except ValueError:
+                    pass
     return None
 
 

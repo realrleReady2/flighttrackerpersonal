@@ -1,7 +1,28 @@
 {
   "6E656:2026-12-23": {
+    "actual_in": "2026-12-23T01:07:00Z",
+    "actual_out": "2026-12-22T23:16:00Z",
+    "adsb_live": null,
+    "aircraft_icao": null,
     "date": "2026-12-23",
+    "delayed": null,
+    "destination": "DEL",
+    "estimated_in": "2026-12-23T01:07:00Z",
+    "estimated_out": "2026-12-22T23:16:00Z",
+    "gate_destination": null,
+    "gate_origin": null,
     "ident": "6E656",
-    "last_polled_at": "2026-12-23T03:39:25Z"
+    "inbound": null,
+    "inbound_airborne": false,
+    "initialized": true,
+    "last_polled_at": "2026-12-23T06:06:20Z",
+    "origin": "BOM",
+    "registration": null,
+    "scheduled_in": "2026-12-23T01:40:00Z",
+    "scheduled_out": "2026-12-22T23:30:00Z",
+    "status": "landed",
+    "terminal_destination": "1",
+    "terminal_origin": "2",
+    "updated_at": "2026-12-23T06:06:20Z"
   }
 }
