@@ -57,7 +57,14 @@ class AeroApiClient {
             val originInfo = AirportDirectory.lookup(normalizedOrigin)
             val destInfo = AirportDirectory.lookup(normalizedDest)
 
-            val airline = stateItem?.optString("airline")?.ifBlank { null }
+            val originCityRaw = stateItem?.optString("dep_city")?.ifBlank { null }
+                ?: entry.optString("dep_city").ifBlank { null }
+            val destCityRaw = stateItem?.optString("arr_city")?.ifBlank { null }
+                ?: entry.optString("arr_city").ifBlank { null }
+
+            val airline = stateItem?.optString("airline_name")?.ifBlank { null }
+                ?: stateItem?.optString("airline")?.ifBlank { null }
+                ?: entry.optString("airline_name").ifBlank { null }
                 ?: entry.optString("airline").ifBlank { null }
                 ?: inferAirlineFromIdent(ident)
 
@@ -104,9 +111,18 @@ class AeroApiClient {
                 ?: stateItem?.optString("reg_number")?.ifBlank { null }
                 ?: "TBD"
 
-            val delayMinutes = stateItem?.optInt("delay_minutes", 0)
-                ?: stateItem?.optInt("dep_delayed", 0)
-                ?: 0
+            val delayMinutes = stateItem?.let { item ->
+                when {
+                    item.has("delayed") && !item.isNull("delayed") -> item.optInt("delayed", 0)
+                    item.has("delay_minutes") && !item.isNull("delay_minutes") -> item.optInt("delay_minutes", 0)
+                    item.has("dep_delayed") && !item.isNull("dep_delayed") -> item.optInt("dep_delayed", 0)
+                    else -> 0
+                }
+            } ?: 0
+
+            val durationMinutes = stateItem?.let { item ->
+                if (item.has("duration") && !item.isNull("duration")) item.optInt("duration", 0) else 0
+            } ?: 0
 
             val distanceKm = if (normalizedOrigin != "---" && normalizedDest != "---") {
                 AirportDirectory.haversineKm(normalizedOrigin, normalizedDest)
@@ -114,8 +130,18 @@ class AeroApiClient {
                 0
             }
 
-            val progress = stateItem?.optDouble("progress", -1.0)?.let {
-                if (it >= 0.0) it.toFloat().coerceIn(0f, 1f) else null
+            val progress = stateItem?.let { item ->
+                when {
+                    item.has("percent") && !item.isNull("percent") -> {
+                        val p = item.optDouble("percent", -1.0)
+                        if (p >= 0.0) (p / 100.0).toFloat().coerceIn(0f, 1f) else null
+                    }
+                    item.has("progress") && !item.isNull("progress") -> {
+                        val p = item.optDouble("progress", -1.0)
+                        if (p >= 0.0) p.toFloat().coerceIn(0f, 1f) else null
+                    }
+                    else -> null
+                }
             } ?: when (status) {
                 FlightStatus.LANDED -> 1f
                 FlightStatus.IN_AIR -> 0.5f
@@ -136,9 +162,9 @@ class AeroApiClient {
                     ident = ident,
                     airline = airline,
                     originCode = normalizedOrigin,
-                    originCity = originInfo?.city ?: if (normalizedOrigin == "---") "" else normalizedOrigin,
+                    originCity = originCityRaw ?: originInfo?.city ?: if (normalizedOrigin == "---") "" else normalizedOrigin,
                     destinationCode = normalizedDest,
-                    destinationCity = destInfo?.city ?: if (normalizedDest == "---") "" else normalizedDest,
+                    destinationCity = destCityRaw ?: destInfo?.city ?: if (normalizedDest == "---") "" else normalizedDest,
                     date = date,
                     scheduledOut = scheduledOut,
                     estimatedOut = estimatedOut,
@@ -154,7 +180,8 @@ class AeroApiClient {
                     progress = progress,
                     lastUpdated = "Synced $now",
                     delayMinutes = delayMinutes,
-                    distanceKm = distanceKm
+                    distanceKm = distanceKm,
+                    durationMinutes = durationMinutes
                 )
             )
         }
@@ -172,19 +199,30 @@ class AeroApiClient {
                 val statusRaw = item.optString("status")
                 val depIata = item.optString("dep_iata").ifBlank { "---" }.uppercase(Locale.US)
                 val arrIata = item.optString("arr_iata").ifBlank { "---" }.uppercase(Locale.US)
-                val depTimeUtc = item.optString("dep_time_utc")
-                val depEstimatedUtc = item.optString("dep_estimated_utc").ifBlank { depTimeUtc }
-                val arrTimeUtc = item.optString("arr_time_utc")
-                val arrEstimatedUtc = item.optString("arr_estimated_utc").ifBlank { arrTimeUtc }
+                val depTime = item.optString("dep_time")
+                    .ifBlank { item.optString("dep_time_utc") }
+                val depEstimated = item.optString("dep_actual")
+                    .ifBlank { item.optString("dep_estimated") }
+                    .ifBlank { item.optString("dep_estimated_utc") }
+                    .ifBlank { depTime }
+                val arrTime = item.optString("arr_time")
+                    .ifBlank { item.optString("arr_time_utc") }
+                val arrEstimated = item.optString("arr_actual")
+                    .ifBlank { item.optString("arr_estimated") }
+                    .ifBlank { item.optString("arr_estimated_utc") }
+                    .ifBlank { arrTime }
                 val regNumber = item.optString("reg_number").trim()
                 val progress = (item.optDouble("percent", 0.0) / 100.0)
                     .toFloat()
                     .coerceIn(0f, 1f)
                 val now = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
                 val delayMinutes = item.optInt("dep_delayed", 0)
+                    .let { if (it != 0) it else item.optInt("delayed", 0) }
                 val durationMinutes = item.optInt("duration", 0)
                 val originInfo = AirportDirectory.lookup(depIata)
                 val destInfo = AirportDirectory.lookup(arrIata)
+                val depCity = item.optString("dep_city").ifBlank { null }
+                val arrCity = item.optString("arr_city").ifBlank { null }
 
                 val liveTelemetry = if (regNumber.isNotBlank()) {
                     fetchAdsbLolTelemetry(regNumber)
@@ -200,13 +238,13 @@ class AeroApiClient {
                     airline = item.optString("airline_name")
                         .ifBlank { item.optString("airline_iata").ifBlank { inferAirlineFromIdent(resolvedIdent) } },
                     originCode = depIata,
-                    originCity = originInfo?.city ?: if (depIata == "---") "" else depIata,
+                    originCity = depCity ?: originInfo?.city ?: if (depIata == "---") "" else depIata,
                     destinationCode = arrIata,
-                    destinationCity = destInfo?.city ?: if (arrIata == "---") "" else arrIata,
-                    scheduledOut = formatAirLabsTime(depTimeUtc),
-                    estimatedOut = formatAirLabsTime(depEstimatedUtc),
-                    scheduledIn = formatAirLabsTime(arrTimeUtc),
-                    estimatedIn = formatAirLabsTime(arrEstimatedUtc),
+                    destinationCity = arrCity ?: destInfo?.city ?: if (arrIata == "---") "" else arrIata,
+                    scheduledOut = formatAirLabsTime(depTime),
+                    estimatedOut = formatAirLabsTime(depEstimated),
+                    scheduledIn = formatAirLabsTime(arrTime),
+                    estimatedIn = formatAirLabsTime(arrEstimated),
                     gateOrigin = item.optString("dep_gate").ifBlank { "TBD" },
                     terminalOrigin = item.optString("dep_terminal").ifBlank { "-" },
                     gateDestination = item.optString("arr_gate").ifBlank { "TBD" },

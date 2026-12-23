@@ -1,6 +1,7 @@
 package com.flightylite.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,8 +38,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -298,14 +304,44 @@ private fun PassportHeroCard(stats: FlightStats) {
                 fontSize = 9.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.4.sp,
-                color = Color.White.copy(alpha = 0.55f)
+                color = Color.White.copy(alpha = 0.75f)
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+            ) {
+                val w = size.width
+                val h = size.height
+                val arcPaint1 = Path().apply {
+                    moveTo(w * 0.04f, h * 0.85f)
+                    quadraticBezierTo(w * 0.30f, h * 0.05f, w * 0.56f, h * 0.70f)
+                }
+                val arcPaint2 = Path().apply {
+                    moveTo(w * 0.28f, h * 0.90f)
+                    quadraticBezierTo(w * 0.62f, -h * 0.08f, w * 0.96f, h * 0.68f)
+                }
+                val arcPaint3 = Path().apply {
+                    moveTo(w * 0.08f, h * 0.72f)
+                    quadraticBezierTo(w * 0.52f, h * 0.12f, w * 0.88f, h * 0.88f)
+                }
+                drawPath(arcPaint1, color = Color(0xFFA78BFA).copy(alpha = 0.45f), style = Stroke(width = 2.5f, cap = StrokeCap.Round))
+                drawPath(arcPaint2, color = Color(0xFFFDE68A).copy(alpha = 0.55f), style = Stroke(width = 2.5f, cap = StrokeCap.Round))
+                drawPath(arcPaint3, color = Color.White.copy(alpha = 0.28f), style = Stroke(width = 1.8f, cap = StrokeCap.Round))
+                drawCircle(Color(0xFFFDE68A), radius = 4f, center = Offset(w * 0.04f, h * 0.85f))
+                drawCircle(Color.White, radius = 4f, center = Offset(w * 0.56f, h * 0.70f))
+                drawCircle(Color(0xFFFDE68A), radius = 4f, center = Offset(w * 0.96f, h * 0.68f))
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
 
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     text = stats.totalFlights.toString(),
+                    style = TextStyle(fontFeatureSettings = "tnum"),
                     fontSize = 64.sp,
                     fontWeight = FontWeight.ExtraBold,
                     lineHeight = 64.sp,
@@ -318,7 +354,7 @@ private fun PassportHeroCard(stats: FlightStats) {
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.5.sp,
-                    color = Color.White.copy(alpha = 0.72f)
+                    color = Color.White.copy(alpha = 0.75f)
                 )
             }
 
@@ -376,7 +412,7 @@ private fun PassportHeroCard(stats: FlightStats) {
                     fontWeight = FontWeight.Medium,
                     letterSpacing = 1.1.sp,
                     lineHeight = 13.sp,
-                    color = Color.White.copy(alpha = 0.66f)
+                    color = Color.White.copy(alpha = 0.75f)
                 )
             }
         }
@@ -392,6 +428,7 @@ private fun PassportStatCell(
     Column(modifier = modifier) {
         Text(
             text = value,
+            style = TextStyle(fontFeatureSettings = "tnum"),
             fontSize = 20.sp,
             fontWeight = FontWeight.ExtraBold,
             color = Color.White
@@ -402,7 +439,7 @@ private fun PassportStatCell(
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 0.8.sp,
-            color = Color.White.copy(alpha = 0.62f)
+            color = Color.White.copy(alpha = 0.75f)
         )
     }
 }
@@ -445,6 +482,7 @@ private fun DelayCard(stats: FlightStats) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     text = delayHoursText,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
                     fontSize = 60.sp,
                     fontWeight = FontWeight.ExtraBold,
                     lineHeight = 60.sp,
@@ -508,6 +546,7 @@ private fun DelayMetric(
     Column(modifier = modifier) {
         Text(
             text = value,
+            style = TextStyle(fontFeatureSettings = "tnum"),
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
             color = Color.White
@@ -515,7 +554,7 @@ private fun DelayMetric(
         Text(
             text = label,
             fontSize = 11.sp,
-            color = Color.White.copy(alpha = 0.68f)
+            color = Color.White.copy(alpha = 0.75f)
         )
     }
 }

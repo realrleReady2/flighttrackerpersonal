@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -435,6 +436,33 @@ private fun InteractiveMapHeader(
         }
     }
 
+    LaunchedEffect(flights, activeFlights) {
+        val targetFlight = activeFlights.firstOrNull {
+            AirportDirectory.lookup(it.originCode) != null &&
+                AirportDirectory.lookup(it.destinationCode) != null
+        } ?: flights.firstOrNull {
+            AirportDirectory.lookup(it.originCode) != null &&
+                AirportDirectory.lookup(it.destinationCode) != null
+        }
+        val origin = targetFlight?.let { AirportDirectory.lookup(it.originCode) }
+        val dest = targetFlight?.let { AirportDirectory.lookup(it.destinationCode) }
+        if (origin != null && dest != null) {
+            val midLat = (origin.lat + dest.lat) / 2.0
+            val midLon = (origin.lon + dest.lon) / 2.0
+            val span = maxOf(abs(origin.lat - dest.lat), abs(origin.lon - dest.lon))
+            val zoom = when {
+                span < 4.0 -> 6.5
+                span < 10.0 -> 5.5
+                span < 20.0 -> 4.6
+                span < 45.0 -> 3.6
+                else -> 2.8
+            }
+            mapView.controller.setZoom(zoom)
+            mapView.controller.setCenter(GeoPoint(midLat, midLon))
+            mapView.invalidate()
+        }
+    }
+
     Box(modifier = modifier) {
         AndroidView(
             factory = { mapView },
@@ -523,16 +551,15 @@ private fun updateMapOverlays(mapView: MapView, flights: List<Flight>) {
         airports[dest.iata] = dest
 
         val routeColor = when {
-            flight.status == FlightStatus.DELAYED -> Color(0xFFFF9500)
-            flight.isPast -> Color(0xFF8E8E93)
-            flight.status == FlightStatus.IN_AIR -> Color(0xFF34C759)
+            flight.isPast -> Color(0xFF6366F1)
+            flight.status == FlightStatus.IN_AIR -> Color(0xFF16A34A)
             else -> Color(0xFF0A84FF)
         }
 
         val polyline = Polyline(mapView).apply {
             setPoints(buildArcPoints(origin.lat, origin.lon, dest.lat, dest.lon))
             outlinePaint.color = routeColor.toArgb()
-            outlinePaint.strokeWidth = 8f
+            outlinePaint.strokeWidth = 10f
             outlinePaint.style = Paint.Style.STROKE
             outlinePaint.strokeCap = Paint.Cap.ROUND
             outlinePaint.strokeJoin = Paint.Join.ROUND
@@ -686,9 +713,10 @@ private fun FlightyRowCard(
             ) {
                 Text(
                     text = countdownPair.first,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
                     fontSize = when {
-                        countdownPair.first.length <= 3 -> 24.sp
-                        countdownPair.first.length <= 5 -> 15.sp
+                        countdownPair.first.length <= 3 -> 26.sp
+                        countdownPair.first.length <= 5 -> 16.sp
                         else -> 13.sp
                     },
                     fontWeight = FontWeight.ExtraBold,
@@ -813,19 +841,20 @@ private fun FlightyRowCard(
                         )
                     }
 
-                    if (flight.gateOrigin != "TBD" && flight.gateOrigin.isNotBlank()) {
-                        val term = if (flight.terminalOrigin != "-" && flight.terminalOrigin.isNotBlank()) {
-                            "T${flight.terminalOrigin} · "
-                        } else {
-                            ""
-                        }
+                    val hasTerm = flight.terminalOrigin != "-" && flight.terminalOrigin.isNotBlank()
+                    val hasGate = flight.gateOrigin != "TBD" && flight.gateOrigin.isNotBlank()
+                    if (hasTerm || hasGate) {
+                        val termText = if (hasTerm) "T${flight.terminalOrigin.removePrefix("T")}" else ""
+                        val pillText = listOf(termText, if (hasGate) flight.gateOrigin else "")
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · ")
                         Box(
                             modifier = Modifier
                                 .background(SheetFill, RoundedCornerShape(6.dp))
                                 .padding(horizontal = 7.dp, vertical = 3.dp)
                         ) {
                             Text(
-                                text = "$term${flight.gateOrigin}",
+                                text = pillText,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color(0xFF1C1C1E)
@@ -894,6 +923,7 @@ private fun minutesUntilDeparture(date: String, rawTime: String): Int? {
 
 private fun departureDeltaDisplay(flight: Flight): Pair<String, Color> = when {
     flight.status == FlightStatus.CANCELLED -> "Cancelled" to FlightyRed
+    flight.status == FlightStatus.LANDED && flight.delayMinutes < 0 -> "Arrived Early" to FlightyGreen
     flight.status == FlightStatus.LANDED -> "Arrived" to InkSecondary
     flight.delayMinutes > 0 -> "Departs ${flight.delayMinutes}m late" to FlightyRed
     flight.delayMinutes < 0 -> "Departs ${abs(flight.delayMinutes)}m early" to FlightyGreen
