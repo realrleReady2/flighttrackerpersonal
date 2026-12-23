@@ -11,10 +11,12 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.flightylite.app.ui.screens.FlightDetailScreen
 import com.flightylite.app.ui.screens.HomeScreen
+import com.flightylite.app.ui.screens.ProfileScreen
 import com.flightylite.app.ui.screens.SettingsScreen
 
 object Routes {
     const val HOME = "home"
+    const val PROFILE = "profile"
     const val SETTINGS = "settings"
     const val DETAIL = "detail/{ident}"
     fun detail(ident: String) = "detail/$ident"
@@ -27,6 +29,9 @@ fun FlightyLiteNavGraph(
 ) {
     val navController = rememberNavController()
     val flights by viewModel.flights.collectAsState()
+    val activeFlights by viewModel.activeFlights.collectAsState()
+    val pastFlights by viewModel.pastFlights.collectAsState()
+    val flightStats by viewModel.flightStats.collectAsState()
     val alerts by viewModel.alerts.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val fcmToken by viewModel.fcmToken.collectAsState()
@@ -45,12 +50,23 @@ fun FlightyLiteNavGraph(
         composable(Routes.HOME) {
             HomeScreen(
                 flights = flights,
+                activeFlights = activeFlights,
+                pastFlights = pastFlights,
                 isRefreshing = isRefreshing,
                 statusMessage = statusMessage,
                 onDismissMessage = viewModel::clearStatusMessage,
                 onRefreshClick = viewModel::refreshAllFlights,
-                onSettingsClick = { navController.navigate(Routes.SETTINGS) },
+                onAddFlight = viewModel::addFlightByIdent,
+                onOpenProfile = { navController.navigate(Routes.PROFILE) },
                 onFlightClick = { ident -> navController.navigate(Routes.detail(ident)) }
+            )
+        }
+
+        composable(Routes.PROFILE) {
+            ProfileScreen(
+                stats = flightStats,
+                onBackClick = { navController.popBackStack() },
+                onOpenSettings = { navController.navigate(Routes.SETTINGS) }
             )
         }
 

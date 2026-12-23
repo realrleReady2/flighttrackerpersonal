@@ -7,12 +7,16 @@ import com.flightylite.app.data.AeroApiClient
 import com.flightylite.app.data.AppSettings
 import com.flightylite.app.data.Flight
 import com.flightylite.app.data.FlightAlert
+import com.flightylite.app.data.FlightStats
+import com.flightylite.app.data.FlightStatus
 import com.flightylite.app.data.FlightStore
+import com.flightylite.app.data.computeFlightStats
 import com.flightylite.app.fcm.NotificationHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -29,6 +33,30 @@ class FlightViewModel(application: Application) : AndroidViewModel(application) 
         SharingStarted.WhileSubscribed(5_000),
         emptyList()
     )
+
+    val activeFlights: StateFlow<List<Flight>> = flights
+        .map { list -> list.filterNot { it.isPast } }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            emptyList()
+        )
+
+    val pastFlights: StateFlow<List<Flight>> = flights
+        .map { list -> list.filter { it.isPast } }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            emptyList()
+        )
+
+    val flightStats: StateFlow<FlightStats> = flights
+        .map { list -> computeFlightStats(list) }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            FlightStats()
+        )
 
     val alerts: StateFlow<List<FlightAlert>> = store.alertsFlow.stateIn(
         viewModelScope,
@@ -55,9 +83,7 @@ class FlightViewModel(application: Application) : AndroidViewModel(application) 
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
     init {
-        viewModelScope.launch {
-            store.seedSampleDataIfEmpty()
-        }
+        syncFromGitHub()
     }
 
     fun clearStatusMessage() {
@@ -81,26 +107,105 @@ class FlightViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun refreshAllFlights() {
-        val apiKey = settings.value.aeroApiKey
-        if (apiKey.isBlank()) {
-            _statusMessage.value = "Add an AirLabs API key in Settings to refresh live data."
-            return
-        }
-        val currentFlights = flights.value
-        if (currentFlights.isEmpty()) {
-            _statusMessage.value = "No flights to refresh."
-            return
-        }
-
+    fun syncFromGitHub() {
         viewModelScope.launch {
             _isRefreshing.value = true
+            val synced = runCatching { aeroApiClient.fetchGitHubTrackedFlights() }
+                .getOrDefault(emptyList())
+            if (synced.isNotEmpty()) {
+                store.mergeSyncedFlights(synced)
+            }
+            _isRefreshing.value = false
+        }
+    }
+
+    fun addFlightByIdent(ident: String, date: String = "") {
+        val cleanIdent = ident.trim().uppercase(Locale.US)
+        if (cleanIdent.isBlank()) return
+        val now = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+
+        val placeholder = Flight(
+            ident = cleanIdent,
+            airline = AeroApiClient.inferAirlineFromIdent(cleanIdent),
+            originCode = "---",
+            originCity = "",
+            destinationCode = "---",
+            destinationCity = "",
+            date = date.trim(),
+            scheduledOut = "--:--",
+            estimatedOut = "--:--",
+            scheduledIn = "--:--",
+            estimatedIn = "--:--",
+            gateOrigin = "TBD",
+            terminalOrigin = "-",
+            gateDestination = "TBD",
+            terminalDestination = "-",
+            status = FlightStatus.SCHEDULED,
+            registration = "TBD",
+            inboundInfo = if (date.isNotBlank()) "Added for $date" else "Added manually",
+            progress = 0f,
+            lastUpdated = "Added $now"
+        )
+
+        viewModelScope.launch {
+            store.addOrUpdateFlight(placeholder)
+            _statusMessage.value = "Added $cleanIdent."
+            val apiKey = settings.value.aeroApiKey
+            if (apiKey.isNotBlank()) {
+                aeroApiClient.fetchFlight(cleanIdent, apiKey).onSuccess { enriched ->
+                    store.addOrUpdateFlight(
+                        enriched.copy(
+                            date = date.trim().ifBlank { enriched.date }
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun removeFlight(ident: String) {
+        viewModelScope.launch {
+            store.removeFlight(ident)
+            _statusMessage.value = "Removed ${ident.uppercase(Locale.US)}."
+        }
+    }
+
+    fun refreshAllFlights() {
+        viewModelScope.launch {
+            _isRefreshing.value = true
+            val synced = runCatching { aeroApiClient.fetchGitHubTrackedFlights() }
+                .getOrDefault(emptyList())
+            if (synced.isNotEmpty()) {
+                store.mergeSyncedFlights(synced)
+            }
+
+            val apiKey = settings.value.aeroApiKey
+            if (apiKey.isBlank()) {
+                _isRefreshing.value = false
+                _statusMessage.value = if (synced.isNotEmpty()) {
+                    "Synced ${synced.size} flight(s) from GitHub."
+                } else {
+                    "Sync complete. Add an AirLabs API key in Settings for live enrichment."
+                }
+                return@launch
+            }
+
+            val currentFlights = (flights.value + synced)
+                .distinctBy { it.ident.uppercase(Locale.US) }
+            if (currentFlights.isEmpty()) {
+                _isRefreshing.value = false
+                _statusMessage.value = "No flights to refresh."
+                return@launch
+            }
+
             var updatedCount = 0
             var failedCount = 0
             currentFlights.forEach { flight ->
                 val result = aeroApiClient.fetchFlight(flight.ident, apiKey)
                 result.onSuccess { updated ->
-                    store.upsertFlight(updated)
+                    store.addOrUpdateFlight(
+                        updated.copy(date = flight.date.ifBlank { updated.date })
+                    )
                     updatedCount++
                 }.onFailure {
                     failedCount++
@@ -108,20 +213,21 @@ class FlightViewModel(application: Application) : AndroidViewModel(application) 
             }
             _isRefreshing.value = false
             _statusMessage.value = when {
-                failedCount == 0 -> "Refreshed $updatedCount flight(s) from AirLabs."
+                failedCount == 0 -> "Synced & refreshed $updatedCount flight(s)."
                 updatedCount > 0 -> "Refreshed $updatedCount flight(s), $failedCount failed."
-                else -> "Refresh failed. Check API key or signal."
+                else -> "GitHub synced (${synced.size}), AirLabs refresh failed."
             }
         }
     }
 
     fun sendLocalTestNotification() {
         val now = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        val targetIdent = flights.value.firstOrNull()?.ident ?: "TEST101"
         val alert = FlightAlert(
             id = "test-${System.currentTimeMillis()}",
-            ident = "UA142",
+            ident = targetIdent,
             alertType = "gate_change",
-            title = "Test Alert: UA142 Gate Change",
+            title = "Test Alert: $targetIdent Gate Change",
             body = "Gate updated to F14 (Terminal 3). Local notification channel verified.",
             timestamp = now
         )

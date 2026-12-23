@@ -7,7 +7,6 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
 
@@ -42,22 +41,14 @@ class FlightStore(private val context: Context) {
         prefs[Keys.FCM_TOKEN].orEmpty()
     }
 
-    suspend fun seedSampleDataIfEmpty() {
-        val prefs = context.flightDataStore.data.first()
-        if (prefs[Keys.FLIGHTS_JSON].isNullOrBlank()) {
-            context.flightDataStore.edit { editable ->
-                editable[Keys.FLIGHTS_JSON] = FlightJsonCodec.encodeFlights(SampleData.flights)
-                if (editable[Keys.ALERTS_JSON].isNullOrBlank()) {
-                    editable[Keys.ALERTS_JSON] = FlightJsonCodec.encodeAlerts(SampleData.alerts)
-                }
-            }
-        }
-    }
-
     suspend fun saveFlights(flights: List<Flight>) {
         context.flightDataStore.edit { editable ->
             editable[Keys.FLIGHTS_JSON] = FlightJsonCodec.encodeFlights(flights)
         }
+    }
+
+    suspend fun addOrUpdateFlight(flight: Flight) {
+        upsertFlight(flight)
     }
 
     suspend fun upsertFlight(flight: Flight) {
@@ -68,6 +59,76 @@ class FlightStore(private val context: Context) {
                 current[idx] = flight
             } else {
                 current.add(0, flight)
+            }
+            editable[Keys.FLIGHTS_JSON] = FlightJsonCodec.encodeFlights(current)
+        }
+    }
+
+    suspend fun removeFlight(ident: String) {
+        context.flightDataStore.edit { editable ->
+            val current = FlightJsonCodec.decodeFlights(editable[Keys.FLIGHTS_JSON])
+                .filterNot { it.ident.equals(ident, ignoreCase = true) }
+            editable[Keys.FLIGHTS_JSON] = FlightJsonCodec.encodeFlights(current)
+        }
+    }
+
+    suspend fun mergeSyncedFlights(synced: List<Flight>) {
+        if (synced.isEmpty()) return
+        context.flightDataStore.edit { editable ->
+            val current = FlightJsonCodec.decodeFlights(editable[Keys.FLIGHTS_JSON]).toMutableList()
+            for (incoming in synced) {
+                val idx = current.indexOfFirst { it.ident.equals(incoming.ident, ignoreCase = true) }
+                if (idx >= 0) {
+                    val existing = current[idx]
+                    current[idx] = existing.copy(
+                        airline = incoming.airline.takeIf { it.isNotBlank() && it != "Tracked Flight" }
+                            ?: existing.airline,
+                        originCode = incoming.originCode.takeIf { it.isNotBlank() && it != "---" }
+                            ?: existing.originCode,
+                        originCity = incoming.originCity.takeIf { it.isNotBlank() }
+                            ?: existing.originCity,
+                        destinationCode = incoming.destinationCode.takeIf { it.isNotBlank() && it != "---" }
+                            ?: existing.destinationCode,
+                        destinationCity = incoming.destinationCity.takeIf { it.isNotBlank() }
+                            ?: existing.destinationCity,
+                        date = incoming.date.takeIf { it.isNotBlank() } ?: existing.date,
+                        scheduledOut = incoming.scheduledOut.takeIf { it.isNotBlank() && it != "--:--" }
+                            ?: existing.scheduledOut,
+                        estimatedOut = incoming.estimatedOut.takeIf { it.isNotBlank() && it != "--:--" }
+                            ?: existing.estimatedOut,
+                        scheduledIn = incoming.scheduledIn.takeIf { it.isNotBlank() && it != "--:--" }
+                            ?: existing.scheduledIn,
+                        estimatedIn = incoming.estimatedIn.takeIf { it.isNotBlank() && it != "--:--" }
+                            ?: existing.estimatedIn,
+                        gateOrigin = incoming.gateOrigin.takeIf { it.isNotBlank() && it != "TBD" }
+                            ?: existing.gateOrigin,
+                        terminalOrigin = incoming.terminalOrigin.takeIf { it.isNotBlank() && it != "-" }
+                            ?: existing.terminalOrigin,
+                        gateDestination = incoming.gateDestination.takeIf { it.isNotBlank() && it != "TBD" }
+                            ?: existing.gateDestination,
+                        terminalDestination = incoming.terminalDestination.takeIf { it.isNotBlank() && it != "-" }
+                            ?: existing.terminalDestination,
+                        status = if (incoming.status != FlightStatus.SCHEDULED || existing.status == FlightStatus.SCHEDULED) {
+                            incoming.status
+                        } else {
+                            existing.status
+                        },
+                        registration = incoming.registration.takeIf { it.isNotBlank() && it != "TBD" }
+                            ?: existing.registration,
+                        inboundInfo = if (existing.originCode == "---" && incoming.originCode == "---") {
+                            incoming.inboundInfo
+                        } else {
+                            existing.inboundInfo
+                        },
+                        progress = if (incoming.progress > 0f) incoming.progress else existing.progress,
+                        lastUpdated = incoming.lastUpdated,
+                        delayMinutes = if (incoming.delayMinutes != 0) incoming.delayMinutes else existing.delayMinutes,
+                        distanceKm = if (incoming.distanceKm > 0) incoming.distanceKm else existing.distanceKm,
+                        durationMinutes = if (incoming.durationMinutes > 0) incoming.durationMinutes else existing.durationMinutes
+                    )
+                } else {
+                    current.add(incoming)
+                }
             }
             editable[Keys.FLIGHTS_JSON] = FlightJsonCodec.encodeFlights(current)
         }
@@ -107,11 +168,11 @@ class FlightStore(private val context: Context) {
                         0,
                         Flight(
                             ident = alert.ident.uppercase(),
-                            airline = "Tracked Flight",
+                            airline = AeroApiClient.inferAirlineFromIdent(alert.ident),
                             originCode = "---",
-                            originCity = "Origin",
+                            originCity = "",
                             destinationCode = "---",
-                            destinationCity = "Destination",
+                            destinationCity = "",
                             scheduledOut = "--:--",
                             estimatedOut = estimatedOut?.takeIf { it.isNotBlank() } ?: "--:--",
                             scheduledIn = "--:--",
