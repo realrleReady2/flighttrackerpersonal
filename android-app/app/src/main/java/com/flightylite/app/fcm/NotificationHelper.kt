@@ -15,7 +15,7 @@ import kotlin.math.roundToInt
 
 object NotificationHelper {
     const val CHANNEL_ID = "flight_alerts"
-    const val LIVE_CHANNEL_ID = "live_flight_activity"
+    const val LIVE_CHANNEL_ID = "live_flight_activity_v2"
     const val EXTRA_FLIGHT_IDENT = "extra_flight_ident"
     private const val LIVE_NOTIFICATION_ID = 42069
 
@@ -45,7 +45,7 @@ object NotificationHelper {
             val channel = NotificationChannel(
                 LIVE_CHANNEL_ID,
                 "Live Flight Activity",
-                NotificationManager.IMPORTANCE_LOW
+                NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
                 description = "Persistent lock screen card for your active flight"
                 setShowBadge(false)
@@ -89,7 +89,14 @@ object NotificationHelper {
         val gateText = flight.gateOrigin.ifBlank { "TBD" }
         val progressPercent = (flight.progress * 100f).roundToInt().coerceIn(0, 100)
 
-        val remoteViews = RemoteViews(context.packageName, R.layout.notification_live_flight).apply {
+        val compactViews = RemoteViews(context.packageName, R.layout.notification_live_flight_compact).apply {
+            setTextViewText(R.id.tv_compact_ident, "$formattedIdent$airlineSuffix")
+            setTextViewText(R.id.tv_compact_status, flight.status.label)
+            val tShort = if (flight.terminalOrigin.isNotBlank() && flight.terminalOrigin != "-") " · T${flight.terminalOrigin}" else ""
+            setTextViewText(R.id.tv_compact_route, "${flight.originCode} $depTime ✈ ${flight.destinationCode} $arrTime$tShort")
+        }
+
+        val expandedViews = RemoteViews(context.packageName, R.layout.notification_live_flight).apply {
             setTextViewText(R.id.tv_flight_ident, "$formattedIdent$airlineSuffix")
             setTextViewText(R.id.tv_status, flight.status.label)
             setTextViewText(R.id.tv_origin, "${flight.originCode} $depTime")
@@ -101,11 +108,12 @@ object NotificationHelper {
         val notification = NotificationCompat.Builder(context, LIVE_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-            .setCustomContentView(remoteViews)
-            .setCustomBigContentView(remoteViews)
+            .setCustomContentView(compactViews)
+            .setCustomBigContentView(expandedViews)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(pendingIntent)
             .build()
