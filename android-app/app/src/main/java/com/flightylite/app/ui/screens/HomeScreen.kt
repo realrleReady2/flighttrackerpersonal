@@ -467,7 +467,7 @@ private fun InteractiveMapHeader(
                 onClick = {
                     useAlternateTiles = !useAlternateTiles
                     mapView.setTileSource(
-                        if (useAlternateTiles) TileSourceFactory.HIKE else TileSourceFactory.MAPNIK
+                        if (useAlternateTiles) TileSourceFactory.OpenTopo else TileSourceFactory.MAPNIK
                     )
                     mapView.invalidate()
                 }
