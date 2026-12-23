@@ -988,10 +988,12 @@ private fun AddFlightDialog(
         onDismissRequest = onDismiss,
         containerColor = SheetWhite,
         titleContentColor = InkBlack,
+        textContentColor = InkBlack,
         title = {
             Text(
                 text = "Add Flight",
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                color = InkBlack
             )
         },
         text = {
@@ -1007,7 +1009,10 @@ private fun AddFlightDialog(
                     label = { Text("Flight Number") },
                     placeholder = { Text("6E656") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = SheetFill,
+                        unfocusedContainerColor = SheetFill,
                         focusedBorderColor = FlightyBlue,
                         unfocusedBorderColor = Hairline,
                         focusedTextColor = InkBlack,
@@ -1025,7 +1030,10 @@ private fun AddFlightDialog(
                     label = { Text("Date (optional)") },
                     placeholder = { Text("YYYY-MM-DD") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = SheetFill,
+                        unfocusedContainerColor = SheetFill,
                         focusedBorderColor = FlightyBlue,
                         unfocusedBorderColor = Hairline,
                         focusedTextColor = InkBlack,
@@ -1037,15 +1045,15 @@ private fun AddFlightDialog(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
-                HorizontalDivider(color = Hairline)
             }
         },
         confirmButton = {
             Button(
                 onClick = { onAdd(ident.trim(), date.trim()) },
                 enabled = ident.trim().isNotBlank(),
+                shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = InkBlack,
+                    containerColor = FlightyBlue,
                     contentColor = Color.White
                 )
             ) {
