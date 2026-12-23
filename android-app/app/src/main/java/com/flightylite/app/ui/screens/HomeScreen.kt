@@ -1,6 +1,10 @@
 package com.flightylite.app.ui.screens
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.drawable.BitmapDrawable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -550,27 +554,40 @@ private fun updateMapOverlays(mapView: MapView, flights: List<Flight>) {
         airports[origin.iata] = origin
         airports[dest.iata] = dest
 
+        val arcPoints = buildArcPoints(origin.lat, origin.lon, dest.lat, dest.lon)
         val routeColor = when {
             flight.isPast -> Color(0xFF6366F1)
-            flight.status == FlightStatus.IN_AIR -> Color(0xFF16A34A)
+            flight.status == FlightStatus.IN_AIR -> Color(0xFF34C759)
             else -> Color(0xFF0A84FF)
         }
 
-        val polyline = Polyline(mapView).apply {
-            setPoints(buildArcPoints(origin.lat, origin.lon, dest.lat, dest.lon))
-            outlinePaint.color = routeColor.toArgb()
-            outlinePaint.strokeWidth = 10f
+        val haloPolyline = Polyline(mapView).apply {
+            setPoints(arcPoints)
+            outlinePaint.color = Color.White.copy(alpha = 0.8f).toArgb()
+            outlinePaint.strokeWidth = 12f
             outlinePaint.style = Paint.Style.STROKE
             outlinePaint.strokeCap = Paint.Cap.ROUND
             outlinePaint.strokeJoin = Paint.Join.ROUND
         }
-        mapView.overlays.add(polyline)
+        mapView.overlays.add(haloPolyline)
+
+        val corePolyline = Polyline(mapView).apply {
+            setPoints(arcPoints)
+            outlinePaint.color = routeColor.toArgb()
+            outlinePaint.strokeWidth = 6f
+            outlinePaint.style = Paint.Style.STROKE
+            outlinePaint.strokeCap = Paint.Cap.ROUND
+            outlinePaint.strokeJoin = Paint.Join.ROUND
+        }
+        mapView.overlays.add(corePolyline)
     }
 
+    val dotIcon = createAirportDotDrawable(mapView.context)
     airports.values.forEach { airport ->
         val marker = Marker(mapView).apply {
             position = GeoPoint(airport.lat, airport.lon)
-            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+            icon = dotIcon
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             title = "${airport.iata} · ${airport.city}"
             snippet = airport.country
         }
@@ -578,6 +595,43 @@ private fun updateMapOverlays(mapView: MapView, flights: List<Flight>) {
     }
 
     mapView.invalidate()
+}
+
+private fun createAirportDotDrawable(context: Context): BitmapDrawable {
+    val density = context.resources.displayMetrics.density
+    val sizePx = (14f * density).roundToInt().coerceAtLeast(14)
+    val paddingPx = (4f * density).roundToInt().coerceAtLeast(4)
+    val totalPx = sizePx + paddingPx * 2
+
+    val bitmap = Bitmap.createBitmap(totalPx, totalPx, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val cx = totalPx / 2f
+    val cy = totalPx / 2f
+    val outerRadius = sizePx / 2f
+    val innerRadius = outerRadius * 0.56f
+
+    // Subtle shadow ring
+    val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.argb(55, 0, 0, 0)
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(cx, cy + 1f * density, outerRadius + 0.5f * density, shadowPaint)
+
+    // Crisp white outer ring
+    val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(cx, cy, outerRadius, ringPaint)
+
+    // Flighty blue core
+    val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.parseColor("#0A84FF")
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(cx, cy, innerRadius, corePaint)
+
+    return BitmapDrawable(context.resources, bitmap)
 }
 
 private fun buildArcPoints(

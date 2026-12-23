@@ -6,13 +6,18 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import com.flightylite.app.MainActivity
 import com.flightylite.app.R
+import com.flightylite.app.data.Flight
+import kotlin.math.roundToInt
 
 object NotificationHelper {
     const val CHANNEL_ID = "flight_alerts"
+    const val LIVE_CHANNEL_ID = "live_flight_activity"
     const val EXTRA_FLIGHT_IDENT = "extra_flight_ident"
+    private const val LIVE_NOTIFICATION_ID = 42069
 
     // Distinctive double-pulse aviation alert vibration pattern (delay, vibe, pause, vibe, pause, long vibe)
     private val VIBRATION_PATTERN = longArrayOf(0, 220, 120, 220, 120, 400)
@@ -32,6 +37,86 @@ object NotificationHelper {
             }
             manager.createNotificationChannel(channel)
         }
+    }
+
+    private fun ensureLiveChannel(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val channel = NotificationChannel(
+                LIVE_CHANNEL_ID,
+                "Live Flight Activity",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Persistent lock screen card for your active flight"
+                setShowBadge(false)
+                enableVibration(false)
+                setSound(null, null)
+            }
+            manager.createNotificationChannel(channel)
+        }
+    }
+
+    fun showLiveFlightActivity(context: Context, flight: Flight) {
+        ensureLiveChannel(context)
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_FLIGHT_IDENT, flight.ident)
+        }
+
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            LIVE_NOTIFICATION_ID,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val formattedIdent = run {
+            val letters = flight.ident.takeWhile { it.isLetter() }
+            val digits = flight.ident.drop(letters.length)
+            if (letters.isNotBlank() && digits.isNotBlank()) "$letters $digits" else flight.ident
+        }
+        val airlineSuffix = flight.airline.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+        val depTime = flight.estimatedOut.takeIf { it.isNotBlank() && it != "--:--" }
+            ?: flight.scheduledOut.ifBlank { "--:--" }
+        val arrTime = flight.estimatedIn.takeIf { it.isNotBlank() && it != "--:--" }
+            ?: flight.scheduledIn.ifBlank { "--:--" }
+        val terminalText = if (flight.terminalOrigin.isNotBlank() && flight.terminalOrigin != "-") {
+            "Terminal ${flight.terminalOrigin}"
+        } else {
+            "Terminal -"
+        }
+        val gateText = flight.gateOrigin.ifBlank { "TBD" }
+        val progressPercent = (flight.progress * 100f).roundToInt().coerceIn(0, 100)
+
+        val remoteViews = RemoteViews(context.packageName, R.layout.notification_live_flight).apply {
+            setTextViewText(R.id.tv_flight_ident, "$formattedIdent$airlineSuffix")
+            setTextViewText(R.id.tv_status, flight.status.label)
+            setTextViewText(R.id.tv_origin, "${flight.originCode} $depTime")
+            setTextViewText(R.id.tv_dest, "${flight.destinationCode} $arrTime")
+            setProgressBar(R.id.progress_flight, 100, progressPercent, false)
+            setTextViewText(R.id.tv_gate_banner, "$terminalText · Gate $gateText · ${flight.ident}")
+        }
+
+        val notification = NotificationCompat.Builder(context, LIVE_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(remoteViews)
+            .setCustomBigContentView(remoteViews)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(LIVE_NOTIFICATION_ID, notification)
+    }
+
+    fun dismissLiveFlightActivity(context: Context) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.cancel(LIVE_NOTIFICATION_ID)
     }
 
     fun showFlightNotification(

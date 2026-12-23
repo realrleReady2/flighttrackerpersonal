@@ -84,6 +84,17 @@ class FlightViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         syncFromGitHub()
+        viewModelScope.launch {
+            store.flightsFlow
+                .map { list -> list.firstOrNull { !it.isPast } }
+                .collect { firstActiveFlight ->
+                    if (firstActiveFlight != null) {
+                        NotificationHelper.showLiveFlightActivity(getApplication(), firstActiveFlight)
+                    } else {
+                        NotificationHelper.dismissLiveFlightActivity(getApplication())
+                    }
+                }
+        }
     }
 
     fun clearStatusMessage() {
