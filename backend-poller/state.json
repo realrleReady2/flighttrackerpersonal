@@ -30,8 +30,8 @@
     "updated_at": "2026-12-24T17:15:16Z"
   },
   "6E656:2026-12-24": {
-    "actual_in": "2026-12-24T01:27:00Z",
-    "actual_out": "2026-12-23T23:27:00Z",
+    "actual_in": null,
+    "actual_out": null,
     "adsb_live": null,
     "aircraft_icao": null,
     "cross_checked": false,
@@ -46,17 +46,17 @@
     "inbound": null,
     "inbound_airborne": false,
     "initialized": true,
-    "last_polled_at": "2026-12-24T17:15:16Z",
+    "last_polled_at": "2026-12-24T22:03:45Z",
     "origin": "BOM",
     "registration": null,
-    "scheduled_in": "2026-12-24T01:40:00Z",
-    "scheduled_out": "2026-12-23T23:30:00Z",
+    "scheduled_in": "2026-12-25T01:40:00Z",
+    "scheduled_out": "2026-12-24T23:30:00Z",
     "sources": [
       "airlabs"
     ],
-    "status": "landed",
+    "status": "scheduled",
     "terminal_destination": "1",
     "terminal_origin": "2",
-    "updated_at": "2026-12-24T17:15:16Z"
+    "updated_at": "2026-12-24T22:03:45Z"
   }
 }
