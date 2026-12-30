@@ -1,33 +1,33 @@
 {
   "6E112:2026-12-28": {
-    "actual_in": "2026-12-29T14:01:00Z",
-    "actual_out": "2026-12-29T12:22:00Z",
+    "actual_in": null,
+    "actual_out": null,
     "adsb_live": null,
     "aircraft_icao": null,
     "cross_checked": false,
     "date": "2026-12-28",
     "delayed": "11",
     "destination": "AMD",
-    "estimated_in": "2026-12-29T14:01:00Z",
-    "estimated_out": "2026-12-29T12:22:00Z",
+    "estimated_in": "2026-12-28 19:20",
+    "estimated_out": "2026-12-28 17:20",
     "gate_destination": null,
     "gate_origin": null,
     "ident": "6E112",
     "inbound": null,
     "inbound_airborne": false,
     "initialized": true,
-    "last_polled_at": "2026-12-30T03:22:19Z",
+    "last_polled_at": "2026-12-30T11:09:26Z",
     "origin": "IXC",
     "registration": null,
-    "scheduled_in": "2026-12-29T13:50:00Z",
-    "scheduled_out": "2026-12-29T11:50:00Z",
+    "scheduled_in": "2026-12-28 19:20",
+    "scheduled_out": "2026-12-28 17:20",
     "sources": [
       "airlabs"
     ],
-    "status": "landed",
+    "status": "scheduled",
     "terminal_destination": "1",
     "terminal_origin": null,
-    "updated_at": "2026-12-30T03:22:19Z"
+    "updated_at": "2026-12-30T11:09:26Z"
   },
   "6E656:2026-12-24": {
     "actual_in": null,
@@ -46,7 +46,7 @@
     "inbound": null,
     "inbound_airborne": false,
     "initialized": true,
-    "last_polled_at": "2026-12-30T03:22:19Z",
+    "last_polled_at": "2026-12-30T11:09:26Z",
     "origin": "BOM",
     "registration": null,
     "scheduled_in": "2026-12-24 07:10",
@@ -57,6 +57,6 @@
     "status": "scheduled",
     "terminal_destination": "1",
     "terminal_origin": "2",
-    "updated_at": "2026-12-30T03:22:19Z"
+    "updated_at": "2026-12-30T11:09:26Z"
   }
 }
