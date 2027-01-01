@@ -16,7 +16,7 @@
     "inbound": null,
     "inbound_airborne": false,
     "initialized": true,
-    "last_polled_at": "2027-01-01T09:33:13Z",
+    "last_polled_at": "2027-01-01T17:44:03Z",
     "origin": "IXC",
     "registration": null,
     "scheduled_in": "2026-12-28 19:20",
@@ -27,7 +27,7 @@
     "status": "scheduled",
     "terminal_destination": "1",
     "terminal_origin": null,
-    "updated_at": "2027-01-01T09:33:13Z"
+    "updated_at": "2027-01-01T17:44:03Z"
   },
   "6E656:2026-12-24": {
     "actual_in": null,
@@ -46,7 +46,7 @@
     "inbound": null,
     "inbound_airborne": false,
     "initialized": true,
-    "last_polled_at": "2027-01-01T09:33:13Z",
+    "last_polled_at": "2027-01-01T17:44:03Z",
     "origin": "BOM",
     "registration": null,
     "scheduled_in": "2026-12-24 07:10",
@@ -57,6 +57,6 @@
     "status": "scheduled",
     "terminal_destination": "1",
     "terminal_origin": "2",
-    "updated_at": "2027-01-01T09:33:13Z"
+    "updated_at": "2027-01-01T17:44:03Z"
   }
 }
